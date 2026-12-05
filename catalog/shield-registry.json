@@ -1857,6 +1857,132 @@
               ]
             }
           ]
+        },
+        {
+          "version": "1.0.1",
+          "status": "published",
+          "targets": [
+            {
+              "product": "Linux kernel",
+              "component": "6.1 (Debian 12, Amazon Linux 2023 kernel 6.1)",
+              "versions": "6.1 (Debian 12, Amazon Linux 2023 kernel 6.1)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/key_permission; needs BPF LSM + fexit/__x64_sys_keyctl; no BPF LSM needed + fexit/__x64_sys_request_key; no BPF LSM needed + fexit/request_key_tag; no BPF LSM needed + fexit/request_key_with_auxdata; no BPF LSM needed + lsm/key_alloc; needs BPF LSM + fexit/look_up_user_keyrings; no BPF LSM needed + fexit/__ia32_compat_sys_keyctl; no BPF LSM needed + fexit/__ia32_sys_add_key; no BPF LSM needed + fexit/__ia32_sys_request_key; no BPF LSM needed + lsm/task_free; needs BPF LSM",
+              "kernel_line": "6.1 (Debian 12, Amazon Linux 2023 kernel 6.1)",
+              "kernel_release_prefix": [
+                "6.1"
+              ]
+            },
+            {
+              "product": "Linux kernel",
+              "component": "6.8 (Ubuntu 24.04 generic and cloud)",
+              "versions": "6.8 (Ubuntu 24.04 generic and cloud)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/key_permission; needs BPF LSM + fexit/__x64_sys_keyctl; no BPF LSM needed + fexit/__x64_sys_request_key; no BPF LSM needed + fexit/request_key_tag; no BPF LSM needed + fexit/request_key_with_auxdata; no BPF LSM needed + lsm/key_alloc; needs BPF LSM + fexit/look_up_user_keyrings; no BPF LSM needed + fexit/__ia32_compat_sys_keyctl; no BPF LSM needed + fexit/__ia32_sys_add_key; no BPF LSM needed + fexit/__ia32_sys_request_key; no BPF LSM needed + lsm/task_free; needs BPF LSM",
+              "kernel_line": "6.8 (Ubuntu 24.04 generic and cloud)",
+              "kernel_release_prefix": [
+                "6.8"
+              ]
+            },
+            {
+              "product": "Linux kernel",
+              "component": "6.11 (Ubuntu 24.04 HWE/OEM 6.11)",
+              "versions": "6.11 (Ubuntu 24.04 HWE/OEM 6.11)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/key_permission; needs BPF LSM + fexit/__x64_sys_keyctl; no BPF LSM needed + fexit/__x64_sys_request_key; no BPF LSM needed + fexit/request_key_tag; no BPF LSM needed + fexit/request_key_with_auxdata; no BPF LSM needed + lsm/key_alloc; needs BPF LSM + fexit/look_up_user_keyrings; no BPF LSM needed + fexit/__ia32_compat_sys_keyctl; no BPF LSM needed + fexit/__ia32_sys_add_key; no BPF LSM needed + fexit/__ia32_sys_request_key; no BPF LSM needed + lsm/task_free; needs BPF LSM",
+              "kernel_line": "6.11 (Ubuntu 24.04 HWE/OEM 6.11)",
+              "kernel_release_prefix": [
+                "6.11"
+              ]
+            },
+            {
+              "product": "Linux kernel",
+              "component": "6.12 (RHEL/Alma/Rocky/CentOS 10, Debian 13, Oracle UEK8, Flatcar, AL2023 kernel6.12)",
+              "versions": "6.12 (RHEL/Alma/Rocky/CentOS 10, Debian 13, Oracle UEK8, Flatcar, AL2023 kernel6.12)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/key_permission; needs BPF LSM + fexit/__x64_sys_keyctl; no BPF LSM needed + fexit/__x64_sys_request_key; no BPF LSM needed + fexit/request_key_tag; no BPF LSM needed + fexit/request_key_with_auxdata; no BPF LSM needed + lsm/key_alloc; needs BPF LSM + fexit/look_up_user_keyrings; no BPF LSM needed + fexit/__ia32_compat_sys_keyctl; no BPF LSM needed + fexit/__ia32_sys_add_key; no BPF LSM needed + fexit/__ia32_sys_request_key; no BPF LSM needed + lsm/task_free; needs BPF LSM",
+              "kernel_line": "6.12 (RHEL/Alma/Rocky/CentOS 10, Debian 13, Oracle UEK8, Flatcar, AL2023 kernel6.12)",
+              "kernel_release_prefix": [
+                "6.12"
+              ]
+            },
+            {
+              "product": "Linux kernel",
+              "component": "6.14 (Ubuntu 24.04 HWE/OEM 6.14)",
+              "versions": "6.14 (Ubuntu 24.04 HWE/OEM 6.14)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/key_permission; needs BPF LSM + fexit/__x64_sys_keyctl; no BPF LSM needed + fexit/__x64_sys_request_key; no BPF LSM needed + fexit/request_key_tag; no BPF LSM needed + fexit/request_key_with_auxdata; no BPF LSM needed + lsm/key_alloc; needs BPF LSM + fexit/look_up_user_keyrings; no BPF LSM needed + fexit/__ia32_compat_sys_keyctl; no BPF LSM needed + fexit/__ia32_sys_add_key; no BPF LSM needed + fexit/__ia32_sys_request_key; no BPF LSM needed + lsm/task_free; needs BPF LSM",
+              "kernel_line": "6.14 (Ubuntu 24.04 HWE/OEM 6.14)",
+              "kernel_release_prefix": [
+                "6.14"
+              ]
+            },
+            {
+              "product": "Linux kernel",
+              "component": "6.17 (Ubuntu 24.04 HWE/OEM 6.17)",
+              "versions": "6.17 (Ubuntu 24.04 HWE/OEM 6.17)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/key_permission; needs BPF LSM + fexit/__x64_sys_keyctl; no BPF LSM needed + fexit/__x64_sys_request_key; no BPF LSM needed + fexit/request_key_tag; no BPF LSM needed + fexit/request_key_with_auxdata; no BPF LSM needed + lsm/key_alloc; needs BPF LSM + fexit/look_up_user_keyrings; no BPF LSM needed + fexit/__ia32_compat_sys_keyctl; no BPF LSM needed + fexit/__ia32_sys_add_key; no BPF LSM needed + fexit/__ia32_sys_request_key; no BPF LSM needed + lsm/task_free; needs BPF LSM",
+              "kernel_line": "6.17 (Ubuntu 24.04 HWE/OEM 6.17)",
+              "kernel_release_prefix": [
+                "6.17"
+              ]
+            },
+            {
+              "product": "Linux kernel",
+              "component": "6.18 (longterm)",
+              "versions": "6.18 (longterm)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/key_permission; needs BPF LSM + fexit/__x64_sys_keyctl; no BPF LSM needed + fexit/__x64_sys_request_key; no BPF LSM needed + fexit/request_key_tag; no BPF LSM needed + fexit/request_key_with_auxdata; no BPF LSM needed + lsm/key_alloc; needs BPF LSM + fexit/look_up_user_keyrings; no BPF LSM needed + fexit/__ia32_compat_sys_keyctl; no BPF LSM needed + fexit/__ia32_sys_add_key; no BPF LSM needed + fexit/__ia32_sys_request_key; no BPF LSM needed + lsm/task_free; needs BPF LSM",
+              "kernel_line": "6.18 (longterm)",
+              "kernel_release_prefix": [
+                "6.18"
+              ]
+            },
+            {
+              "product": "Linux kernel",
+              "component": "7.0 (Ubuntu 26.04, Ubuntu 24.04 HWE and cloud)",
+              "versions": "7.0 (Ubuntu 26.04, Ubuntu 24.04 HWE and cloud)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/key_permission; needs BPF LSM + fexit/__x64_sys_keyctl; no BPF LSM needed + fexit/__x64_sys_request_key; no BPF LSM needed + fexit/request_key_tag; no BPF LSM needed + fexit/request_key_with_auxdata; no BPF LSM needed + lsm/key_alloc; needs BPF LSM + fexit/look_up_user_keyrings; no BPF LSM needed + fexit/__ia32_compat_sys_keyctl; no BPF LSM needed + fexit/__ia32_sys_add_key; no BPF LSM needed + fexit/__ia32_sys_request_key; no BPF LSM needed + lsm/task_free; needs BPF LSM",
+              "kernel_line": "7.0 (Ubuntu 26.04, Ubuntu 24.04 HWE and cloud)",
+              "kernel_release_prefix": [
+                "7.0"
+              ]
+            },
+            {
+              "product": "Linux kernel",
+              "component": "7.2 (Fedora 44/45, Fedora CoreOS)",
+              "versions": "7.2 (Fedora 44/45, Fedora CoreOS)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/key_permission; needs BPF LSM + fexit/__x64_sys_keyctl; no BPF LSM needed + fexit/__x64_sys_request_key; no BPF LSM needed + fexit/request_key_tag; no BPF LSM needed + fexit/request_key_with_auxdata; no BPF LSM needed + lsm/key_alloc; needs BPF LSM + fexit/look_up_user_keyrings; no BPF LSM needed + fexit/__ia32_compat_sys_keyctl; no BPF LSM needed + fexit/__ia32_sys_add_key; no BPF LSM needed + fexit/__ia32_sys_request_key; no BPF LSM needed + lsm/task_free; needs BPF LSM",
+              "kernel_line": "7.2 (Fedora 44/45, Fedora CoreOS)",
+              "kernel_release_prefix": [
+                "7.2"
+              ]
+            },
+            {
+              "product": "Linux kernel",
+              "component": "7.3 (Fedora 44/45 stable 7.3.4 and earlier, FCOS, Arch linux before 7.3.5.arch1-1)",
+              "versions": "7.3 (Fedora 44/45 stable 7.3.4 and earlier, FCOS, Arch linux before 7.3.5.arch1-1)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/key_permission; needs BPF LSM + fexit/__x64_sys_keyctl; no BPF LSM needed + fexit/__x64_sys_request_key; no BPF LSM needed + fexit/request_key_tag; no BPF LSM needed + fexit/request_key_with_auxdata; no BPF LSM needed + lsm/key_alloc; needs BPF LSM + fexit/look_up_user_keyrings; no BPF LSM needed + fexit/__ia32_compat_sys_keyctl; no BPF LSM needed + fexit/__ia32_sys_add_key; no BPF LSM needed + fexit/__ia32_sys_request_key; no BPF LSM needed + lsm/task_free; needs BPF LSM",
+              "kernel_line": "7.3 (Fedora 44/45 stable 7.3.4 and earlier, FCOS, Arch linux before 7.3.5.arch1-1)",
+              "kernel_release_prefix": [
+                "7.3"
+              ]
+            }
+          ]
         }
       ],
       "distro_fixes": [
