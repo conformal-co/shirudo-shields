@@ -1,0 +1,94 @@
+# php2shell configuration, signed into the php2shell upatch's .rodata by
+# gen_config_rodata.py (`shirudo bpm build`, `shirudo bpm config update`).
+# See README.md "How it works" and "Install".
+#
+# The input of the audit build: config.list with mode=audit. Each rule
+# counts what it would refuse in p2s_counts and refuses nothing.
+mode=audit
+#
+# The exemption: a role, a name or a class is exempt by its line taken out.
+# Taking out role.php_host=apache2 leaves Apache's own tasks without a role;
+# taking out name.interpreter=python* lets a task with a role run Python.
+# A name is the last component of an executable's path, 1 to 16 bytes,
+# with an optional "*" at its end for any run of bytes.
+
+# Each task that executes one of these names, and every task it starts,
+# takes the php role.
+role.php=php-fpm*
+role.php=php-cgi*
+
+# A web server that takes the php role once it maps a php_module name
+# (mod_php); without one it has no role.
+role.php_host=apache2
+role.php_host=httpd
+
+# nginx: its tasks execute nothing but nginx (a binary upgrade).
+role.nginx=nginx
+
+# Shells: refused with an option that makes them interactive (-i, -o interactive).
+name.shell=sh
+name.shell=bash
+name.shell=dash
+name.shell=zsh
+name.shell=ash
+name.shell=ksh
+name.shell=mksh
+
+# Network tools: refused.
+name.net_tool=nc
+name.net_tool=ncat
+name.net_tool=netcat
+name.net_tool=nc.openbsd
+name.net_tool=nc.traditional
+name.net_tool=socat
+name.net_tool=telnet
+
+# Script interpreters: refused.
+name.interpreter=perl*
+name.interpreter=python*
+name.interpreter=ruby*
+name.interpreter=lua*
+
+# The one program an nginx task executes (a binary upgrade); a permitting
+# name counts only for a root-owned file in a root-owned directory.
+name.nginx=nginx
+
+# The PHP module of a web server (mod_php: libphp.so, libphp8.3.so, mod_php*.so).
+name.php_module=libphp*
+name.php_module=mod_php*
+
+# A binary that runs the applet its argv[0] or first argument names. Its
+# names are those of the file itself, never of a link to it.
+name.multicall=busybox*
+
+# The dynamic loaders, which run the program their arguments name: glibc's
+# under its link and its file names, musl's under its own and libc's.
+name.loader=ld.so
+name.loader=ld-linux*
+name.loader=ld-2.*
+name.loader=ld64.so*
+name.loader=ld.so.1
+name.loader=ld-musl-*
+name.loader=libc.so
+name.loader=libc.musl-*
+
+# What a php task may execute where the not_allowed rule is on (off in
+# every build: P2S_NOT_ALLOWED_MODE in php2shell.bpf.c).
+name.allowed=sh
+name.allowed=dash
+name.allowed=bash
+name.allowed=sendmail
+name.allowed=php*
+name.allowed=ps
+name.allowed=awk
+name.allowed=mawk
+name.allowed=gawk
+name.allowed=uname
+name.allowed=which
+name.allowed=diff
+name.allowed=gs
+name.allowed=convert
+name.allowed=magick
+name.allowed=identify
+name.allowed=pdftotext
+name.allowed=file

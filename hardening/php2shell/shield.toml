@@ -1,0 +1,101 @@
+schema = 1
+package = "php2shell"
+display_name = "PHP and web server containment"
+title = "Keeps PHP and web servers from starting a shell, network tool, interpreter or dropped binary"
+kind = "CONTAINMENT"
+backend = "BPF"
+
+# A hardening package: it answers no one CVE, so it has no cve_ids, fixes,
+# affected or relevance, and keeps its own name (hardening/<package>/).
+# Every program is an LSM program: a host needs bpf in its active LSM list.
+
+[[hooks]]
+attach = "lsm/bprm_creds_for_exec"
+program = "php2shell.bpf.c"
+binding = "KERNEL_HOOK"
+needs_bpf_lsm = true
+
+[[hooks]]
+attach = "lsm.s/bprm_check_security"
+program = "php2shell.bpf.c"
+binding = "KERNEL_HOOK"
+needs_bpf_lsm = true
+
+[[hooks]]
+attach = "lsm/bprm_check_security"
+program = "php2shell.bpf.c"
+binding = "KERNEL_HOOK"
+needs_bpf_lsm = true
+
+[[hooks]]
+attach = "lsm/bprm_committed_creds"
+program = "php2shell.bpf.c"
+binding = "KERNEL_HOOK"
+needs_bpf_lsm = true
+
+[[hooks]]
+attach = "lsm/task_alloc"
+program = "php2shell.bpf.c"
+binding = "KERNEL_HOOK"
+needs_bpf_lsm = true
+
+[[hooks]]
+attach = "lsm/file_open"
+program = "php2shell.bpf.c"
+binding = "KERNEL_HOOK"
+needs_bpf_lsm = true
+
+[[hooks]]
+attach = "lsm/mmap_file"
+program = "php2shell.bpf.c"
+binding = "KERNEL_HOOK"
+needs_bpf_lsm = true
+
+[[hooks]]
+attach = "lsm/file_mprotect"
+program = "php2shell.bpf.c"
+binding = "KERNEL_HOOK"
+needs_bpf_lsm = true
+
+[[versions]]
+version = "1.0.1"
+
+[[versions.lines]]
+name = "5.14 (RHEL 9 and rebuilds, 9.4 and later minors)"
+kernel_release_prefix = ["5.14.0"]
+
+[[versions.lines]]
+name = "6.1 (Debian 12)"
+kernel_release_prefix = ["6.1"]
+
+[[versions.lines]]
+name = "6.8 (Ubuntu 24.04 generic)"
+kernel_release_prefix = ["6.8"]
+
+[[versions.lines]]
+name = "6.11 (Ubuntu 24.04 HWE/OEM 6.11)"
+kernel_release_prefix = ["6.11"]
+
+[[versions.lines]]
+name = "6.12 (Debian 13, Debian 12 backports, RHEL 10 and rebuilds)"
+kernel_release_prefix = ["6.12"]
+
+[[versions.lines]]
+name = "6.14 (Ubuntu 24.04 HWE/OEM 6.14)"
+kernel_release_prefix = ["6.14"]
+
+[[versions.lines]]
+name = "6.17 (Ubuntu 24.04 HWE/OEM 6.17)"
+kernel_release_prefix = ["6.17"]
+
+[[versions.lines]]
+name = "7.0 (Ubuntu 26.04, Ubuntu 24.04 HWE 7.0)"
+kernel_release_prefix = ["7.0"]
+
+[[versions.lines]]
+name = "7.2 (Debian 13 backports)"
+kernel_release_prefix = ["7.2"]
+
+[[versions.lines]]
+name = "7.3 (Debian 13 backports)"
+kernel_release_prefix = ["7.3"]

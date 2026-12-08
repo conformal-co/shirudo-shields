@@ -2534,6 +2534,144 @@
           }
         ]
       }
+    },
+    {
+      "package": "php2shell",
+      "display_name": "PHP and web server containment",
+      "cve_ids": [],
+      "title": "Keeps PHP and web servers from starting a shell, network tool, interpreter or dropped binary",
+      "kind": "CONTAINMENT",
+      "backend": "BPF",
+      "source_path": "hardening/php2shell",
+      "versions": [
+        {
+          "version": "1.0.1",
+          "status": "published",
+          "targets": [
+            {
+              "product": "Linux kernel",
+              "component": "5.14 (RHEL 9 and rebuilds, 9.4 and later minors)",
+              "versions": "5.14 (RHEL 9 and rebuilds, 9.4 and later minors)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/bprm_creds_for_exec; needs BPF LSM + lsm.s/bprm_check_security; needs BPF LSM + lsm/bprm_check_security; needs BPF LSM + lsm/bprm_committed_creds; needs BPF LSM + lsm/task_alloc; needs BPF LSM + lsm/file_open; needs BPF LSM + lsm/mmap_file; needs BPF LSM + lsm/file_mprotect; needs BPF LSM",
+              "kernel_line": "5.14 (RHEL 9 and rebuilds, 9.4 and later minors)",
+              "kernel_release_prefix": [
+                "5.14.0"
+              ]
+            },
+            {
+              "product": "Linux kernel",
+              "component": "6.1 (Debian 12)",
+              "versions": "6.1 (Debian 12)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/bprm_creds_for_exec; needs BPF LSM + lsm.s/bprm_check_security; needs BPF LSM + lsm/bprm_check_security; needs BPF LSM + lsm/bprm_committed_creds; needs BPF LSM + lsm/task_alloc; needs BPF LSM + lsm/file_open; needs BPF LSM + lsm/mmap_file; needs BPF LSM + lsm/file_mprotect; needs BPF LSM",
+              "kernel_line": "6.1 (Debian 12)",
+              "kernel_release_prefix": [
+                "6.1"
+              ]
+            },
+            {
+              "product": "Linux kernel",
+              "component": "6.8 (Ubuntu 24.04 generic)",
+              "versions": "6.8 (Ubuntu 24.04 generic)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/bprm_creds_for_exec; needs BPF LSM + lsm.s/bprm_check_security; needs BPF LSM + lsm/bprm_check_security; needs BPF LSM + lsm/bprm_committed_creds; needs BPF LSM + lsm/task_alloc; needs BPF LSM + lsm/file_open; needs BPF LSM + lsm/mmap_file; needs BPF LSM + lsm/file_mprotect; needs BPF LSM",
+              "kernel_line": "6.8 (Ubuntu 24.04 generic)",
+              "kernel_release_prefix": [
+                "6.8"
+              ]
+            },
+            {
+              "product": "Linux kernel",
+              "component": "6.11 (Ubuntu 24.04 HWE/OEM 6.11)",
+              "versions": "6.11 (Ubuntu 24.04 HWE/OEM 6.11)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/bprm_creds_for_exec; needs BPF LSM + lsm.s/bprm_check_security; needs BPF LSM + lsm/bprm_check_security; needs BPF LSM + lsm/bprm_committed_creds; needs BPF LSM + lsm/task_alloc; needs BPF LSM + lsm/file_open; needs BPF LSM + lsm/mmap_file; needs BPF LSM + lsm/file_mprotect; needs BPF LSM",
+              "kernel_line": "6.11 (Ubuntu 24.04 HWE/OEM 6.11)",
+              "kernel_release_prefix": [
+                "6.11"
+              ]
+            },
+            {
+              "product": "Linux kernel",
+              "component": "6.12 (Debian 13, Debian 12 backports, RHEL 10 and rebuilds)",
+              "versions": "6.12 (Debian 13, Debian 12 backports, RHEL 10 and rebuilds)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/bprm_creds_for_exec; needs BPF LSM + lsm.s/bprm_check_security; needs BPF LSM + lsm/bprm_check_security; needs BPF LSM + lsm/bprm_committed_creds; needs BPF LSM + lsm/task_alloc; needs BPF LSM + lsm/file_open; needs BPF LSM + lsm/mmap_file; needs BPF LSM + lsm/file_mprotect; needs BPF LSM",
+              "kernel_line": "6.12 (Debian 13, Debian 12 backports, RHEL 10 and rebuilds)",
+              "kernel_release_prefix": [
+                "6.12"
+              ]
+            },
+            {
+              "product": "Linux kernel",
+              "component": "6.14 (Ubuntu 24.04 HWE/OEM 6.14)",
+              "versions": "6.14 (Ubuntu 24.04 HWE/OEM 6.14)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/bprm_creds_for_exec; needs BPF LSM + lsm.s/bprm_check_security; needs BPF LSM + lsm/bprm_check_security; needs BPF LSM + lsm/bprm_committed_creds; needs BPF LSM + lsm/task_alloc; needs BPF LSM + lsm/file_open; needs BPF LSM + lsm/mmap_file; needs BPF LSM + lsm/file_mprotect; needs BPF LSM",
+              "kernel_line": "6.14 (Ubuntu 24.04 HWE/OEM 6.14)",
+              "kernel_release_prefix": [
+                "6.14"
+              ]
+            },
+            {
+              "product": "Linux kernel",
+              "component": "6.17 (Ubuntu 24.04 HWE/OEM 6.17)",
+              "versions": "6.17 (Ubuntu 24.04 HWE/OEM 6.17)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/bprm_creds_for_exec; needs BPF LSM + lsm.s/bprm_check_security; needs BPF LSM + lsm/bprm_check_security; needs BPF LSM + lsm/bprm_committed_creds; needs BPF LSM + lsm/task_alloc; needs BPF LSM + lsm/file_open; needs BPF LSM + lsm/mmap_file; needs BPF LSM + lsm/file_mprotect; needs BPF LSM",
+              "kernel_line": "6.17 (Ubuntu 24.04 HWE/OEM 6.17)",
+              "kernel_release_prefix": [
+                "6.17"
+              ]
+            },
+            {
+              "product": "Linux kernel",
+              "component": "7.0 (Ubuntu 26.04, Ubuntu 24.04 HWE 7.0)",
+              "versions": "7.0 (Ubuntu 26.04, Ubuntu 24.04 HWE 7.0)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/bprm_creds_for_exec; needs BPF LSM + lsm.s/bprm_check_security; needs BPF LSM + lsm/bprm_check_security; needs BPF LSM + lsm/bprm_committed_creds; needs BPF LSM + lsm/task_alloc; needs BPF LSM + lsm/file_open; needs BPF LSM + lsm/mmap_file; needs BPF LSM + lsm/file_mprotect; needs BPF LSM",
+              "kernel_line": "7.0 (Ubuntu 26.04, Ubuntu 24.04 HWE 7.0)",
+              "kernel_release_prefix": [
+                "7.0"
+              ]
+            },
+            {
+              "product": "Linux kernel",
+              "component": "7.2 (Debian 13 backports)",
+              "versions": "7.2 (Debian 13 backports)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/bprm_creds_for_exec; needs BPF LSM + lsm.s/bprm_check_security; needs BPF LSM + lsm/bprm_check_security; needs BPF LSM + lsm/bprm_committed_creds; needs BPF LSM + lsm/task_alloc; needs BPF LSM + lsm/file_open; needs BPF LSM + lsm/mmap_file; needs BPF LSM + lsm/file_mprotect; needs BPF LSM",
+              "kernel_line": "7.2 (Debian 13 backports)",
+              "kernel_release_prefix": [
+                "7.2"
+              ]
+            },
+            {
+              "product": "Linux kernel",
+              "component": "7.3 (Debian 13 backports)",
+              "versions": "7.3 (Debian 13 backports)",
+              "architecture": "x86_64",
+              "binding": "KERNEL_HOOK",
+              "binding_detail": "lsm/bprm_creds_for_exec; needs BPF LSM + lsm.s/bprm_check_security; needs BPF LSM + lsm/bprm_check_security; needs BPF LSM + lsm/bprm_committed_creds; needs BPF LSM + lsm/task_alloc; needs BPF LSM + lsm/file_open; needs BPF LSM + lsm/mmap_file; needs BPF LSM + lsm/file_mprotect; needs BPF LSM",
+              "kernel_line": "7.3 (Debian 13 backports)",
+              "kernel_release_prefix": [
+                "7.3"
+              ]
+            }
+          ]
+        }
+      ],
+      "distro_fixes": []
     }
   ]
 }
