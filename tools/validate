@@ -5,7 +5,8 @@
 
     tools/validate [--strict] [shields/<dir> ...]
 
-Per shield: shield.toml against the schema; directory name, required files
+Per shield (shields/<CVE>-<slug>/) and hardening package (hardening/<package>/,
+no CVE): shield.toml against the schema; directory name, required files
 and README sections; package name; Beefile against shield.toml (name, tree
 id, selector = kernel lines, rodata generator runs); program sections;
 versions and kernel lines; affected and relevance data; SPDX headers;
@@ -99,11 +100,42 @@ def check_schema(where: str, shield: dict, report: Report) -> bool:
 
 def check_layout(directory: Path, shield: dict, report: Report) -> None:
     where = rel(directory)
+    if sl.is_hardening(directory):
+        check_hardening_layout(directory, shield, report)
+        return
+    if not shield.get("cve_ids"):
+        report.error(where, "a package that answers no CVE is a hardening package: hardening/<package>/")
+        return
     match = sl.SHIELD_DIR.match(directory.name)
     if not match:
         report.error(where, "directory name must be CVE-YYYY-NNNN-<slug> (lowercase slug)")
     elif match.group(1) not in shield["cve_ids"]:
         report.error(where, f"{match.group(1)} from the directory name is not in cve_ids")
+    check_common_layout(directory, shield, report)
+    names = {cve.lower() for cve in shield["cve_ids"]}
+    names |= {re.sub(r"[^a-z0-9]+", "-", alias.lower()).strip("-") for alias in shield.get("aliases", [])}
+    if not any(shield["package"] == n or shield["package"].startswith(n + "-") for n in names if n):
+        report.error(where, f"package {shield['package']!r} must be the bug's canonical name (a slugged alias) "
+                     "or its CVE id in lower case, optionally with a -suffix")
+
+
+def check_hardening_layout(directory: Path, shield: dict, report: Report) -> None:
+    """hardening/<package>/: no CVE, so the package is named for what it does
+    and is never a CVE id; the directory is the package name."""
+    where = rel(directory)
+    if shield.get("cve_ids"):
+        report.error(where, "a hardening package answers no one CVE: it has no cve_ids (a CVE shield goes in shields/)")
+    if shield["kind"] != "CONTAINMENT":
+        report.error(where, f"a hardening package is of kind CONTAINMENT, not {shield['kind']}")
+    if directory.name != shield["package"]:
+        report.error(where, f"the directory of a hardening package is its package name {shield['package']!r}")
+    if re.match(r"^cve-\d{4}-\d{4,}", shield["package"]):
+        report.error(where, "a hardening package is not named for a CVE")
+    check_common_layout(directory, shield, report)
+
+
+def check_common_layout(directory: Path, shield: dict, report: Report) -> None:
+    where = rel(directory)
     for name in ["Beefile", "README.md"] + sorted({h["program"] for h in shield["hooks"]}):
         if not (directory / name).is_file():
             report.error(where, f"missing {name}")
@@ -113,11 +145,6 @@ def check_layout(directory: Path, shield: dict, report: Report) -> None:
                     if h in sl.README_SECTIONS]
         if headings != sl.README_SECTIONS:
             report.error(where, f"README.md needs the sections {', '.join(sl.README_SECTIONS)}, in this order")
-    names = {cve.lower() for cve in shield["cve_ids"]}
-    names |= {re.sub(r"[^a-z0-9]+", "-", alias.lower()).strip("-") for alias in shield.get("aliases", [])}
-    if not any(shield["package"] == n or shield["package"].startswith(n + "-") for n in names if n):
-        report.error(where, f"package {shield['package']!r} must be the bug's canonical name (a slugged alias) "
-                     "or its CVE id in lower case, optionally with a -suffix")
     for path in git_files(directory):
         if path.suffix in CODE_SUFFIXES | {".md", ".toml", ".list", ""} and b"TODO" in path.read_bytes():
             report.error(where, f"{path.relative_to(directory)} has TODOs left")
@@ -221,12 +248,12 @@ def check_data(directory: Path, shield: dict, report: Report) -> None:
     distros = sl.load_distros()
     known = distros["distros"]
     seen = set()
-    for row in shield["affected"]["fixes"]:
+    for row in (shield.get("affected") or {}).get("fixes", []):
         label = f"affected: {row['distro']} {row['cve']}"
         if row["distro"] not in known:
             report.error(where, f"{label}: unknown distro (schema/distros.json)")
             continue
-        if row["cve"] not in shield["cve_ids"]:
+        if row["cve"] not in shield.get("cve_ids", []):
             report.error(where, f"{label}: the CVE is not in cve_ids")
         if (row["distro"], row["cve"]) in seen:
             report.error(where, f"{label} is listed twice")

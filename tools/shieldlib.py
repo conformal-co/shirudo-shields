@@ -13,6 +13,8 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 SHIELDS = ROOT / "shields"
+# Hardening packages: no one CVE, so named for what they do (kind CONTAINMENT).
+HARDENING = ROOT / "hardening"
 SCHEMA = ROOT / "schema" / "shield.schema.json"
 DISTROS = ROOT / "schema" / "distros.json"
 REGISTRY = ROOT / "catalog" / "shield-registry.json"
@@ -38,9 +40,13 @@ def load_toml(path: Path) -> dict[str, Any]:
 
 
 def shield_dirs() -> list[Path]:
-    if not SHIELDS.is_dir():
-        return []
-    return sorted(p for p in SHIELDS.iterdir() if p.is_dir() and not p.name.startswith("."))
+    """shields/<CVE>-<slug>/, then hardening/<package>/."""
+    return [p for top in (SHIELDS, HARDENING) if top.is_dir()
+            for p in sorted(top.iterdir()) if p.is_dir() and not p.name.startswith(".")]
+
+
+def is_hardening(directory: Path) -> bool:
+    return directory.parent == HARDENING
 
 
 def load_shields() -> list[tuple[Path, dict[str, Any]]]:
@@ -87,7 +93,7 @@ def architectures(shield: dict[str, Any]) -> list[str]:
 def _affected_versions(shield: dict[str, Any], distro: str) -> str | None:
     """The affected kernel packages on one distro as a comparison, primary CVE first."""
     texts = []
-    for cve in shield["cve_ids"]:
+    for cve in shield.get("cve_ids", []):
         for row in shield["affected"]["fixes"]:
             if row["distro"] != distro or row["cve"] != cve:
                 continue
@@ -97,14 +103,14 @@ def _affected_versions(shield: dict[str, Any], distro: str) -> str | None:
                 text = "all (no fix released)"
             else:
                 continue
-            texts.append(text if len(shield["cve_ids"]) == 1 else f"{cve}: {text}")
+            texts.append(text if len(shield.get("cve_ids", [])) == 1 else f"{cve}: {text}")
     text = "; ".join(texts)
     return (text if len(text) <= 500 else text[:497] + "...") or None
 
 
 def distro_fixes(shield: dict[str, Any], distros: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
-    for row in shield["affected"]["fixes"]:
+    for row in (shield.get("affected") or {}).get("fixes", []):
         distro = distros[row["distro"]]
         os_release = distro.get("os_release") or {}
         out.append({
@@ -192,7 +198,7 @@ def registry_package(directory: Path, shield: dict[str, Any]) -> dict[str, Any]:
     package = {
         "package": shield["package"],
         "display_name": shield.get("display_name"),
-        "cve_ids": list(shield["cve_ids"]),
+        "cve_ids": list(shield.get("cve_ids", [])),
         "title": shield["title"],
         "kind": shield["kind"],
         "backend": shield["backend"],
@@ -231,8 +237,11 @@ def readme_table() -> str:
     rows = ["| Package | Bug | Hook | Version | Kernel lines | Status |", "|---|---|---|---|---|---|"]
     shields = sorted(load_shields(), key=lambda item: (published_version(item[1]) is None, item[1]["package"]))
     for directory, shield in shields:
-        cves = ", ".join(shield["cve_ids"])
-        bug = f"{shield['display_name']} ({cves})" if shield.get("display_name") else cves
+        cves = ", ".join(shield.get("cve_ids", []))
+        if not cves:
+            bug = f"{shield.get('display_name') or shield['package']} (hardening, no CVE)"
+        else:
+            bug = f"{shield['display_name']} ({cves})" if shield.get("display_name") else cves
         main = [h["attach"] for h in shield["hooks"] if not h["attach"].startswith(("fentry/", "fexit/"))]
         helpers = len(shield["hooks"]) - len(main)
         hook = ", ".join(f"`{a}`" for a in main) + (f" + {helpers} helper{'s' if helpers > 1 else ''}" if helpers else "")
@@ -240,7 +249,7 @@ def readme_table() -> str:
         version = newest["version"] if newest else "none"
         lines = kernel_range([p for line in newest["lines"] for p in line["kernel_release_prefix"]]) if newest else ""
         status = "published" if published_version(shield) else "withdrawn"
-        rows.append(f"| [`{shield['package']}`](shields/{directory.name}/) | {bug} | {hook} | {version} | {lines} | {status} |")
+        rows.append(f"| [`{shield['package']}`]({directory.relative_to(ROOT).as_posix()}/) | {bug} | {hook} | {version} | {lines} | {status} |")
     return "\n".join(rows)
 
 

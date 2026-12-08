@@ -2,10 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://registry.conformal.co/schema/shield.schema.json",
   "title": "shield.toml",
-  "description": "Metadata of one shield (shields/<CVE>-<slug>/shield.toml).",
+  "description": "Metadata of one shield (shields/<CVE>-<slug>/shield.toml), or of a hardening package that answers no one CVE (hardening/<package>/shield.toml, kind CONTAINMENT, without cve_ids, fixes, affected and relevance).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "package", "title", "cve_ids", "kind", "backend", "fixes", "hooks", "affected", "versions"],
+  "required": ["schema", "package", "title", "kind", "backend", "hooks", "versions"],
+  "if": {"properties": {"kind": {"const": "CONTAINMENT"}}, "not": {"required": ["cve_ids"]}},
+  "then": {"properties": {"fixes": false, "affected": false, "relevance": false}},
+  "else": {"required": ["cve_ids", "fixes", "affected"]},
   "properties": {
     "schema": {"const": 1},
     "package": {
@@ -52,8 +55,8 @@
         "properties": {
           "attach": {
             "type": "string",
-            "pattern": "^[a-z_]+(/[a-z0-9_]+)?$",
-            "description": "SEC() name, e.g. lsm/socket_create or cgroup_skb/ingress"
+            "pattern": "^[a-z_]+(\\.s)?(/[a-z0-9_]+)?$",
+            "description": "SEC() name, e.g. lsm/socket_create, lsm.s/bprm_check_security (sleepable) or cgroup_skb/ingress"
           },
           "program": {"type": "string", "pattern": "^[A-Za-z0-9._-]+\\.bpf\\.c$"},
           "binding": {"enum": ["KERNEL_HOOK", "NETWORK"]},

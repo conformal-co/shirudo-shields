@@ -30,12 +30,20 @@ Embargoed bugs never go into a public pull request: see [SECURITY.md](SECURITY.m
 | `README.md` | Ships in the package. Sections: How it works, What breaks, Not covered, Kernels, Install, References. |
 
 **Names.** The package is the bug's canonical name (`copy-fail`), else its
-CVE id in lower case (`cve-2026-98432`). **Versions** are the shield's own
-SemVer revision, `1.0.0` first, never a kernel version; a published version
-is immutable (the README ships in it too). **Kernel lines** are
-`uname -r` prefixes, matched at a `.`, `-` or the end (`6.1` matches
-`6.1.0-44-cloud-amd64`, not `6.10.3`). **Withdrawing**: set
-`withdrawn = "<reason>"` on the version or the shield.
+CVE id in lower case (`cve-2026-98432`); CVE ids are for CVE shields.
+**Versions** are the shield's own SemVer revision, `1.0.0` first, never a
+kernel version; a published version is immutable (the README ships in it
+too). **Kernel lines** are `uname -r` prefixes, matched at a `.`, `-` or
+the end (`6.1` matches `6.1.0-44-cloud-amd64`, not `6.10.3`).
+**Withdrawing**: set `withdrawn = "<reason>"` on the version or the shield.
+
+**Hardening packages.** A package that answers no one CVE, but takes a
+step an attacker needs after any of a class of bugs (`php2shell`: no
+shell from a web request), lives in `hardening/<package>/`, keeps its
+own name and is of kind `CONTAINMENT`. Its `shield.toml` has no
+`cve_ids`, `fixes`, `affected` or `relevance`; everything else, the
+files, the README sections and the checks, is a shield's. Start from
+`hardening/php2shell/`.
 
 ## Checks
 
