@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
+# Copyright (c) 2026 Conformal Shield Registry contributors
+"""A signer command for tests: raw ML-DSA-87 signature (pure, empty context) of standard input.
+
+    tools/signers/test-key generate <dir>   writes <dir>/key.pem (private) and <dir>/key.pub.pem
+    tools/signers/test-key sign <key.pem>   signs standard input
+
+For throwaway keys in a tmpfs only: published data and packages are
+signed with a KMS-held key through a signer command, never with a key file.
+"""
+
+import sys
+from pathlib import Path
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import mldsa
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) == 2 and argv[0] == "generate":
+        out = Path(argv[1])
+        key = mldsa.MLDSA87PrivateKey.generate()
+        (out / "key.pem").touch(mode=0o600)
+        (out / "key.pem").write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                                        serialization.NoEncryption()))
+        (out / "key.pub.pem").write_bytes(key.public_key().public_bytes(serialization.Encoding.PEM,
+                                                                        serialization.PublicFormat.SubjectPublicKeyInfo))
+        return 0
+    if len(argv) == 2 and argv[0] == "sign":
+        key = serialization.load_pem_private_key(Path(argv[1]).read_bytes(), password=None)
+        if not isinstance(key, mldsa.MLDSA87PrivateKey):
+            sys.exit("test-key: not an ML-DSA-87 key")
+        sys.stdout.buffer.write(key.sign(sys.stdin.buffer.read()))
+        return 0
+    sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

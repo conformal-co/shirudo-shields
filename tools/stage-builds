@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
+# Copyright (c) 2026 Conformal Shield Registry contributors
+"""Stage every build of the published versions, running all package code, for a release.
+
+    tools/stage-builds --out DIR [--package NAME ...]
+
+The release's first job runs this, without registry or signing
+credentials. It is the one step that runs code of the packages: each
+build's shield.toml `prepare` (tools/shieldlib.py stage()) and each
+[[upatches.rodata]] generator, on the input `bpm build` will give it
+(the audit builds' --rodata-input included). It writes
+
+  DIR/<package>/<version>/<variant>/src/      the staged sources bpm build takes
+  DIR/<package>/<version>/<variant>/rodata/   each generator's output, <sha256>.bin,
+                                              and index.json, which finds it
+  DIR/manifest.json                           per build: every file's sha256 and
+                                              the rodata replay index
+
+The signing job takes DIR by the digest of its archive (tools/publish
+--staged). There `bpm build` compiles the staged sources, and its
+.rodata generators are replayed from rodata/ by tools/rodata-replay, so
+no package code runs where the code key can sign.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import shieldlib as sl  # noqa: E402
+
+MANIFEST = "manifest.json"
+
+
+def files_of(root: Path) -> dict[str, str]:
+    out = {}
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            raise sl.StageError(f"{path}: a symbolic link in a staged build")
+        if path.is_file():
+            out[path.relative_to(root).as_posix()] = sl.sha256_file(path)
+    return out
+
+
+def rodata_name(path: str) -> str:
+    """bpm build's name of a .rodata input: its file name up to the first dot."""
+    return path.rsplit("/", 1)[-1].split(".", 1)[0]
+
+
+def replay_key(generator: list[str], input_path: str, symbol: str) -> str:
+    """What tools/rodata-replay finds a generator's output by."""
+    return json.dumps([generator[1:], input_path.rsplit("/", 1)[-1], symbol], separators=(",", ":"))
+
+
+def run_generators(src: Path, build: sl.Build, rodata_dir: Path) -> dict[str, str]:
+    """Run each .rodata generator of the staged Beefile as bpm build would; the replay index."""
+    overrides = {rodata_name(name): path for name, path in build.rodata_inputs.items()}
+    index: dict[str, str] = {}
+    rodata_dir.mkdir(parents=True, exist_ok=True)
+    for up in sl.load_toml(src / "Beefile").get("upatches", []):
+        for rd in up.get("rodata", []):
+            generator = rd.get("generator") or []
+            if not generator or generator[0] != "python3":
+                raise sl.StageError(f"{build.package} {build.variant}: a .rodata generator runs python3 "
+                                    "(tools/rodata-replay replays only that)")
+            input_path = overrides.get(rodata_name(rd["input"]), rd["input"])
+            with tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "rodata.bin"
+                run = subprocess.run(["python3", *generator[1:], "--input", str(src / input_path),
+                                      "--symbol", rd["symbol"], "--output", str(out)], cwd=src)
+                if run.returncode or not out.is_file():
+                    raise sl.StageError(f"{build.package} {build.variant}: generator {generator} failed")
+                data = out.read_bytes()
+            digest = hashlib.sha256(data).hexdigest()
+            (rodata_dir / f"{digest}.bin").write_bytes(data)
+            index[replay_key(generator, input_path, rd["symbol"])] = digest
+    (rodata_dir / "index.json").write_text(json.dumps(index, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    return index
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0],
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--package", action="append", help="only this package (repeatable; tests)")
+    args = parser.parse_args(argv)
+    out = args.out.resolve()
+    if out.exists() and any(out.iterdir()):
+        parser.error(f"{out} is not empty")
+    out.mkdir(parents=True, exist_ok=True)
+    manifest: list[dict[str, Any]] = []
+    try:
+        for directory, shield in sl.load_packages():
+            if args.package and shield["package"] not in args.package:
+                continue
+            version = sl.published_version(shield)
+            if version is None:
+                continue
+            for build in sl.builds(shield):
+                if build.withdrawn:
+                    continue
+                base = out / shield["package"] / version["version"] / build.variant
+                print(f"stage-builds: {shield['package']} {version['version']} {build.variant}",
+                      file=sys.stderr, flush=True)
+                with tempfile.TemporaryDirectory(prefix="shields-stage.") as tmp:
+                    staged = sl.stage(directory, shield, build, Path(tmp))
+                    shutil.copytree(staged, base / "src", symlinks=True)
+                index = run_generators(base / "src", build, base / "rodata")
+                manifest.append({"package": shield["package"], "version": version["version"],
+                                 "variant": build.variant, "files": files_of(base / "src"),
+                                 "rodata": index, "rodata_files": files_of(base / "rodata")})
+    except (sl.StageError, OSError) as err:
+        print(f"stage-builds: error: {err}", file=sys.stderr)
+        return 1
+    (out / MANIFEST).write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"stage-builds: {len(manifest)} build(s) in {out}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

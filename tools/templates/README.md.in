@@ -17,15 +17,15 @@ working.
 - TODO: one item per gap.
 - On a stock kernel, root can detach the program.
 
-## Kernels
+## Builds
 
-TODO: the kernel lines (Beefile selector) and requirements (BPF LSM,
+TODO: the builds (variants), the kernel lines their binds_to names and requirements (BPF LSM,
 architecture). Tested on vulnerable vendor kernels of every listed line.
 
 ## Install
 
 ```
-sudo shirudo bpm install conformal/@PACKAGE@@1.0.0
+sudo shirudo bpm install oci://<registry>/<namespace>/@PACKAGE@:1.0.0-lsm
 sudo shirudo upatch map @SLUG@ @MAP@   # counters: refused, audited, exempted
 ```
 

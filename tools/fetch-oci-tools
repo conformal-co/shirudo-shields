@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
+# Copyright (c) 2026 Conformal Shield Registry contributors
+"""Download the pinned oras and zot of tools/oci-tools.lock, each checked against its sha256.
+
+    tools/fetch-oci-tools [--dir DIR]      prints DIR (default: build/oci-tools)
+
+A file already there with the right sha256 is kept. Anything else is
+downloaded again; a download whose sha256 differs is refused and removed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import io
+import os
+import platform
+import sys
+import tarfile
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import shieldlib as sl  # noqa: E402
+
+LOCK = sl.ROOT / "tools" / "oci-tools.lock"
+
+
+def host_platform() -> str:
+    machine = {"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(platform.machine())
+    if sys.platform != "linux" or machine is None:
+        raise SystemExit(f"fetch-oci-tools: no pinned tools for {sys.platform}/{platform.machine()}")
+    return f"linux-{machine}"
+
+
+def fetch(name: str, pin: dict, dest: Path) -> None:
+    target = dest / name
+    marker = dest / f".{name}.sha256"
+    if target.is_file() and marker.is_file() and marker.read_text().strip() == pin["sha256"]:
+        return
+    with urllib.request.urlopen(pin["url"], timeout=120) as resp:
+        data = resp.read()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != pin["sha256"]:
+        raise SystemExit(f"fetch-oci-tools: {pin['url']} has sha256 {digest}, the lock says {pin['sha256']}")
+    if "member" in pin:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+            data = tar.extractfile(pin["member"]).read()
+    tmp = target.with_suffix(".tmp")
+    tmp.write_bytes(data)
+    tmp.chmod(0o755)
+    os.replace(tmp, target)
+    marker.write_text(pin["sha256"] + "\n")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--dir", type=Path, default=sl.ROOT / "build" / "oci-tools")
+    args = parser.parse_args(argv)
+    lock = sl.load_toml(LOCK)
+    plat = host_platform()
+    args.dir.mkdir(parents=True, exist_ok=True)
+    for name in ("oras", "zot"):
+        fetch(name, lock[name][plat], args.dir)
+    print(args.dir.resolve())
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

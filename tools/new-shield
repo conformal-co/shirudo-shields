@@ -57,6 +57,8 @@ def main(argv: list[str] | None = None) -> int:
         (directory / name).write_text(render(template), encoding="utf-8")
     (directory / f"{args.slug}.bpf.c").write_text(render("lsm.bpf.c.in"), encoding="utf-8")
     (directory / "gen_config_rodata.py").chmod(0o755)
+    audit = (directory / "config.list").read_text(encoding="utf-8").replace("\nmode=enforce\n", "\nmode=audit\n", 1)
+    (directory / "config.audit.list").write_text(audit, encoding="utf-8")
     print(f"created {directory.relative_to(sl.ROOT)}; replace every TODO, then run tools/validate")
     return 0
 

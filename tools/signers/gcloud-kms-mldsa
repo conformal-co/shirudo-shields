@@ -1,0 +1,21 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
+# Copyright (c) 2026 Conformal Shield Registry contributors
+#
+# tools/signers/gcloud-kms-mldsa <key version> -- a signer command (as
+# SHIRUDO_SIGNER): signs standard input with a KMS-held ML-DSA-87 key
+# version and writes the raw signature to standard output. The private
+# key never leaves the KMS.
+#
+# The key is pure ML-DSA-87: the message itself is sent, not a digest.
+# The caller checks every signature against the public key before it is
+# used. Messages are at most 64 KiB; the tools sign signed attributes and
+# package digests, far less.
+set -eu
+[ $# -eq 1 ] || { echo "usage: $0 <key version resource name>" >&2; exit 2; }
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+cat > "$dir/message"
+gcloud kms asymmetric-sign --quiet --version "$1" \
+	--input-file "$dir/message" --signature-file "$dir/signature" >&2
+cat "$dir/signature"

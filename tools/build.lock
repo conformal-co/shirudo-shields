@@ -5,6 +5,12 @@ shirudo_commit = "779bb01b9f5a944ff9a3e9a18d15ebe4da504fbe"
 # vendor/linux/vmlinux.h of upstream's 7.4 CI kernel (CO-RE: relocations are
 # resolved against each target's BTF at load). Not tracked by upstream git.
 vmlinux_h_sha256 = "c16159e7550e57f8412a0b34bee972e7d5b0f9cedd45cda61f74e45e93f1537e"
+# shirudo-agent whose `records check` tools/validate runs on records/.
+shirudo_agent_repository = "https://github.com/conformal-co/shirudo-agent"
+shirudo_agent_commit = "db20f1e2ffb887df55596da6183930d53f8feb32"
 libbpf_commit = "cd5bc55288d4fd999595c8f2af6a5408cbe92a52"
-# Flags of `shirudo build` (tools/shirudo-build/compile.c at shirudo_commit).
-cflags = ["-target", "bpf", "-mcpu=v4", "-fno-jump-tables", "-O2", "-g", "-Wall", "-Wextra", "-Wshadow", "-Wtype-limits", "-Wno-missing-declarations", "-Wno-unused-parameter"]
+# Flags of `shirudo build` (tools/shirudo-build/compile.c at shirudo_commit),
+# with the __TARGET_ARCH_ it defines on the x86_64 hosts every build binds
+# to (bpf_tracing.h's PT_REGS_* need it). Its include paths are tools/build's:
+# vmlinux.h, vendor/libbpf, bpf/lib.
+cflags = ["-target", "bpf", "-mcpu=v4", "-fno-jump-tables", "-O2", "-g", "-Wall", "-Wextra", "-Wshadow", "-Wtype-limits", "-Wno-missing-declarations", "-Wno-unused-parameter", "-D__TARGET_ARCH_x86"]

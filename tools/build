@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
 # Copyright (c) 2026 Conformal Shield Registry contributors
-"""CO-RE build of every shield's BPF object in a --network none container.
+"""CO-RE build of every BPF package's objects in a --network none container (a compile check).
 
     tools/build --shirudo-src DIR [--out DIR] [--image IMAGE] [shields/<dir> ...]
-    tools/build --libbpf DIR --vmlinux FILE --image IMAGE --unpinned [shields/<dir> ...]
+    tools/build --libbpf DIR --shirudo-bpf DIR --vmlinux FILE --image IMAGE --unpinned [shields/<dir> ...]
 
-Pinned (releases): DIR is a Shirudo checkout with vendor/libbpf and
-vendor/linux/vmlinux.h matching tools/build.lock, built in its image.
-Unpinned (pull request CI): libbpf headers, a vmlinux.h and an image given
-explicitly (tools/ci/Dockerfile); a compile check only.
+Pinned (releases): DIR is a Shirudo checkout with vendor/libbpf, bpf/lib
+and vendor/linux/vmlinux.h matching tools/build.lock, built in its image.
+Unpinned (pull request CI): libbpf headers, Shirudo's BPF headers
+(bpf/lib), a vmlinux.h and an image given explicitly (tools/ci/Dockerfile);
+a compile check only. The include paths are `shirudo build`'s: vmlinux.h,
+libbpf, bpf/lib.
 
 Each upatch source is compiled twice with `shirudo build`'s flags and the
 objects must be identical; every program section must be an attachable
@@ -36,11 +38,11 @@ set -euo pipefail
 cd /build
 clang --version | head -1 > /out/.clang-version
 while IFS=$'\t' read -r parent dir src base symbol input generator; do
-	mkdir -p "/out/$dir"
+	mkdir -p "$(dirname "/out/$dir/$base")"
 	for pass in a b; do
 		rm -rf "/build/$dir"
 		cp -r "/src/$parent/$dir" "/build/$dir"
-		( cd "/build/$dir" && clang $CFLAGS -I/vendor/linux -I/vendor/libbpf \
+		( cd "/build/$dir" && clang $CFLAGS -I/vendor/linux -I/vendor/libbpf -I/vendor/shirudo-bpf \
 			-fdebug-prefix-map=/build/$dir=. -c "$src" -o "/tmp/$pass.o" )
 	done
 	if ! cmp -s /tmp/a.o /tmp/b.o; then
@@ -81,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("shields", nargs="*", type=Path)
     parser.add_argument("--shirudo-src", type=Path, default=os.environ.get("SHIRUDO_SRC"))
     parser.add_argument("--libbpf", type=Path, help="libbpf headers (a directory holding bpf/bpf_helpers.h); with --unpinned")
+    parser.add_argument("--shirudo-bpf", type=Path,
+                        help="Shirudo's BPF headers (bpf/lib, holding misc.h); with --unpinned")
     parser.add_argument("--vmlinux", type=Path, help="vmlinux.h; with --unpinned")
     parser.add_argument("--unpinned", action="store_true",
                         help="compile check with other inputs than tools/build.lock's (pull request CI)")
@@ -91,24 +95,28 @@ def main(argv: list[str] | None = None) -> int:
         src = args.shirudo_src.resolve()
         vmlinux = args.vmlinux or src / "vendor" / "linux" / "vmlinux.h"
         libbpf = args.libbpf or src / "vendor" / "libbpf"
-    elif args.libbpf and args.vmlinux:
-        vmlinux, libbpf = args.vmlinux, args.libbpf
+        shirudo_bpf = args.shirudo_bpf or src / "bpf" / "lib"
+    elif args.libbpf and args.shirudo_bpf and args.vmlinux:
+        vmlinux, libbpf, shirudo_bpf = args.vmlinux, args.libbpf, args.shirudo_bpf
     else:
-        parser.error("--shirudo-src (or SHIRUDO_SRC), or --libbpf and --vmlinux, is required")
-    vmlinux, libbpf = vmlinux.resolve(), libbpf.resolve()
+        parser.error("--shirudo-src (or SHIRUDO_SRC), or --libbpf, --shirudo-bpf and --vmlinux, is required")
+    vmlinux, libbpf, shirudo_bpf = vmlinux.resolve(), libbpf.resolve(), shirudo_bpf.resolve()
     if not vmlinux.is_file() or not (libbpf / "bpf" / "bpf_helpers.h").is_file():
         parser.error(f"no vmlinux.h at {vmlinux} or no bpf/bpf_helpers.h under {libbpf}")
+    if not (shirudo_bpf / "misc.h").is_file():
+        parser.error(f"no misc.h under {shirudo_bpf} (Shirudo's bpf/lib)")
     digest = sl.sha256_file(vmlinux)
     if digest != lock["vmlinux_h_sha256"] and not args.unpinned:
         parser.error(f"vmlinux.h sha256 {digest} != tools/build.lock {lock['vmlinux_h_sha256']} "
                      "(a compile check with other inputs needs --unpinned)")
     # The fork's coding rules for upatch BPF (shirudo build's flags): BPF ISA v4,
     # no jump tables (the verifier of older kernels rejects gotox/indirect jumps).
-    for flag in ("-target", "bpf", "-mcpu=v4", "-fno-jump-tables", "-O2", "-g"):
+    for flag in ("-target", "bpf", "-mcpu=v4", "-fno-jump-tables", "-O2", "-g", "-D__TARGET_ARCH_x86"):
         if flag not in lock["cflags"]:
             parser.error(f"tools/build.lock cflags lack {flag}: they must be shirudo build's flags")
 
-    dirs = [p.resolve() for p in args.shields] or sl.shield_dirs()
+    # BPF packages: those without a runtime.
+    dirs = [p.resolve() for p in args.shields] or [d for d, s in sl.load_packages() if not s.get("runtime")]
     rows = units(dirs)
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -126,6 +134,7 @@ def main(argv: list[str] | None = None) -> int:
             "-v", f"{sl.ROOT}:/src:ro",
             "-v", f"{vmlinux.parent}:/vendor/linux:ro",
             "-v", f"{libbpf}:/vendor/libbpf:ro",
+            "-v", f"{shirudo_bpf}:/vendor/shirudo-bpf:ro",
             "-v", f"{tmp}:/src-list:ro",
             "-v", f"{out}:/out",
             args.image, "bash", "/src-list/inner.sh",
@@ -157,18 +166,18 @@ def main(argv: list[str] | None = None) -> int:
             entry["rodata_sha256"] = sl.sha256_file(rodata)
         manifest["objects"][f"{directory}/{base}.bpf.o"] = entry
         meta = sl.load_toml(sl.ROOT / parent / directory / "shield.toml")
-        for hook in meta["hooks"]:
+        for hook in meta.get("hooks", []):
             if hook["program"] == srcname and hook["attach"] not in sections:
                 print(f"build: {directory}/{base}.bpf.o has no section {hook['attach']} "
                       "(shield.toml [[hooks]] names it)", file=sys.stderr)
                 failed = True
-        hooks = {h["attach"] for h in meta["hooks"] if h["program"] == srcname}
+        hooks = {h["attach"] for h in meta.get("hooks", []) if h["program"] == srcname}
         for section in sections:
             if not sl.attach_supported(section):
                 print(f"build: {directory}/{base}.bpf.o: section {section!r} is not a kind the Shirudo "
                       "stock-kernel port attaches (tools/shieldlib.py ATTACH_*)", file=sys.stderr)
                 failed = True
-            elif section not in hooks:
+            elif "hooks" in meta and section not in hooks:
                 print(f"build: {directory}/{base}.bpf.o: section {section!r} is not in shield.toml [[hooks]] "
                       f"for {srcname}", file=sys.stderr)
                 failed = True

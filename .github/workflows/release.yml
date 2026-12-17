@@ -4,6 +4,10 @@ name: release
 on:
   push:
     branches: [main]
+  # Indexes, records and the entry point expire (tools/publish --expires):
+  # re-signed every week, well before.
+  schedule:
+    - cron: "17 5 * * 1"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -36,7 +40,7 @@ jobs:
 
   gate:
     needs: validate
-    if: github.repository == 'conformal-co/shirudo-shields' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.repository == 'conformal-co/shirudo-shields' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
     runs-on: ubuntu-24.04
     outputs:
       publish: ${{ steps.check.outputs.publish }}
@@ -62,9 +66,48 @@ jobs:
             echo publish=true >>"$GITHUB_OUTPUT"
           fi
 
-  publish:
+  # Every step that runs code of a package (shield.toml prepare, the
+  # .rodata generators) runs here, with no credentials: no secrets, no
+  # id-token, a read-only token. The signing job takes the result by the
+  # digest of its archive and runs no package code (tools/publish --staged).
+  build:
     needs: gate
-    if: needs.gate.outputs.publish == 'true'
+    if: needs.gate.outputs.publish == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.pack.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - run: pip install -r tools/requirements.txt
+      - name: stage every build (prepare, .rodata generators)
+        run: tools/stage-builds --out "$RUNNER_TEMP/staged"
+      - id: pack
+        name: archive, by its digest
+        run: |
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
+            -C "$RUNNER_TEMP/staged" -cf "$RUNNER_TEMP/staged.tar" .
+          digest=$(sha256sum "$RUNNER_TEMP/staged.tar" | cut -d' ' -f1)
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+          echo "staged builds: sha256:$digest"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: staged-builds
+          path: ${{ runner.temp }}/staged.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: [gate, build]
+    # A dry run plans only: it has no build job to wait for.
+    if: always() && needs.gate.outputs.publish == 'true' && (needs.build.result == 'success' || needs.build.result == 'skipped' && github.event_name == 'workflow_dispatch' && inputs.dry_run)
     runs-on: ubuntu-24.04
     environment: release
     timeout-minutes: 30
@@ -76,31 +119,50 @@ jobs:
         env:
           REGISTRY: ${{ secrets.SHIELD_REGISTRY }}
           NAMESPACE: ${{ secrets.SHIELD_NAMESPACE }}
-          TREE_ENDPOINT: ${{ secrets.SHIELD_TREE_ENDPOINT }}
           WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
           PUBLISH_SA: ${{ secrets.GCP_PUBLISH_SA }}
           BUILD_IMAGE: ${{ secrets.SHIRUDO_BUILD_IMAGE }}
           TOOLS_URL: ${{ secrets.SHIRUDO_OPERATOR_TOOLS_URL }}
           TOOLS_SHA256: ${{ secrets.SHIRUDO_OPERATOR_TOOLS_SHA256 }}
           KMS_KEY_VERSION: ${{ secrets.SHIRUDO_KMS_KEY_VERSION }}
+          DATA_KMS_KEY_VERSION: ${{ secrets.SHIRUDO_DATA_KMS_KEY_VERSION }}
           CERT_SHA256: ${{ vars.SHIRUDO_RELEASE_CERT_SHA256 }}
         run: |
-          for v in REGISTRY NAMESPACE TREE_ENDPOINT WIF_PROVIDER PUBLISH_SA BUILD_IMAGE TOOLS_URL TOOLS_SHA256 KMS_KEY_VERSION CERT_SHA256; do
+          for v in REGISTRY NAMESPACE WIF_PROVIDER PUBLISH_SA BUILD_IMAGE TOOLS_URL TOOLS_SHA256 KMS_KEY_VERSION DATA_KMS_KEY_VERSION CERT_SHA256; do
             test -n "${!v}" || { echo "::error::release configuration incomplete: $v is not set"; exit 1; }
           done
+          test -f keys/data-key.pub.pem || { echo "::error::keys/data-key.pub.pem (the data key's public key) is missing"; exit 1; }
           img=${BUILD_IMAGE#*/}
-          for part in "${NAMESPACE%%/*}" "$img" "${img%@*}" "${TREE_ENDPOINT#oci://*/}"; do
+          for part in "${NAMESPACE%%/*}" "$img" "${img%@*}"; do
             echo "::add-mask::$part"
           done
 
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0  # an older build's tree package is rebuilt from its commit
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       - run: pip install -r tools/requirements.txt
+      - name: OCI tools (tools/oci-tools.lock, sha256-checked)
+        run: tools/fetch-oci-tools
+
+      # The staged builds, taken only if they are the bytes the build job
+      # archived: unpacked before any credential is requested.
+      - if: env.DRY_RUN != '1'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: staged-builds
+          path: ${{ runner.temp }}/staged-artifact
+      - name: the staged builds, by digest
+        if: env.DRY_RUN != '1'
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          test -n "$DIGEST" || { echo "::error::the build job gave no digest"; exit 1; }
+          echo "$DIGEST  $RUNNER_TEMP/staged-artifact/staged.tar" | sha256sum -c --quiet -
+          mkdir -p "$RUNNER_TEMP/staged"
+          tar -xf "$RUNNER_TEMP/staged-artifact/staged.tar" -C "$RUNNER_TEMP/staged" --no-same-owner --no-same-permissions
 
       - id: gcp
         uses: google-github-actions/auth@ba79af03959ebeac9769e648f473a284504d9193 # v2.1.10
@@ -109,13 +171,16 @@ jobs:
           service_account: ${{ secrets.GCP_PUBLISH_SA }}
           token_format: access_token
           access_token_lifetime: 1800s
-          create_credentials_file: false
+          create_credentials_file: true
+      # The signer CLI signs ML-DSA-87 keys from this version on.
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        with:
+          version: "594.0.1"
 
-      - name: diff against the live index
+      - name: plan against the live registry
         env:
           REGISTRY: ${{ secrets.SHIELD_REGISTRY }}
           NAMESPACE: ${{ secrets.SHIELD_NAMESPACE }}
-          SHIELD_TREE_ENDPOINT: ${{ secrets.SHIELD_TREE_ENDPOINT }}
           PUBLISH_REGISTRY_USERNAME: oauth2accesstoken
           PUBLISH_REGISTRY_PASSWORD: ${{ steps.gcp.outputs.access_token }}
         run: tools/publish --registry "$REGISTRY" --namespace "$NAMESPACE" --dry-run
@@ -139,8 +204,6 @@ jobs:
           echo "$TOOLS_SHA256  $RUNNER_TEMP/tools.tar.gz" | sha256sum -c --quiet -
           mkdir -p "$RUNNER_TEMP/shirudo-src"
           tar -xzf "$RUNNER_TEMP/tools.tar.gz" -C "$RUNNER_TEMP/shirudo-src"
-          test -x "$RUNNER_TEMP/shirudo-src/tools/signers/gcp-kms-mldsa" ||
-            { echo "::error::the operator tools have no tools/signers/gcp-kms-mldsa"; exit 1; }
           DOCKER_CONFIG=$(mktemp -d)
           export DOCKER_CONFIG
           trap 'rm -rf "$DOCKER_CONFIG"' EXIT
@@ -150,21 +213,26 @@ jobs:
           fi
           docker pull -q "$SHIRUDO_BUILD_IMAGE" >/dev/null
 
+      - name: the publisher against a loopback test registry (throwaway keys)
+        if: env.DRY_RUN != '1'
+        env:
+          SHIRUDO_BUILD_IMAGE: ${{ secrets.SHIRUDO_BUILD_IMAGE }}
+        run: tools/test-publish --shirudo-src "$RUNNER_TEMP/shirudo-src" --staged "$RUNNER_TEMP/staged"
+
       - name: tools/publish
         if: env.DRY_RUN != '1'
         env:
           REGISTRY: ${{ secrets.SHIELD_REGISTRY }}
           NAMESPACE: ${{ secrets.SHIELD_NAMESPACE }}
-          SHIELD_TREE_ENDPOINT: ${{ secrets.SHIELD_TREE_ENDPOINT }}
           PUBLISH_REGISTRY_USERNAME: oauth2accesstoken
           PUBLISH_REGISTRY_PASSWORD: ${{ steps.gcp.outputs.access_token }}
           SHIRUDO_BUILD_IMAGE: ${{ secrets.SHIRUDO_BUILD_IMAGE }}
           CERT_SHA256: ${{ vars.SHIRUDO_RELEASE_CERT_SHA256 }}
-          GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
-          SHIRUDO_KMS_KEY_VERSION: ${{ secrets.SHIRUDO_KMS_KEY_VERSION }}
-          SHIRUDO_KMS_PROTECTION_LEVEL: ${{ vars.SHIRUDO_KMS_PROTECTION_LEVEL }}
+          KMS_KEY_VERSION: ${{ secrets.SHIRUDO_KMS_KEY_VERSION }}
+          DATA_KMS_KEY_VERSION: ${{ secrets.SHIRUDO_DATA_KMS_KEY_VERSION }}
         run: |
+          echo "$CERT_SHA256  keys/conformal.der" | sha256sum -c --quiet -
           tools/publish --registry "$REGISTRY" --namespace "$NAMESPACE" \
-            --cert keys/conformal.der --expect-cert-sha256 "$CERT_SHA256" \
-            --signer "$RUNNER_TEMP/shirudo-src/tools/signers/gcp-kms-mldsa" \
-            --shirudo-src "$RUNNER_TEMP/shirudo-src"
+            --shirudo-src "$RUNNER_TEMP/shirudo-src" --staged "$RUNNER_TEMP/staged" \
+            --cert keys/conformal.der --signer "tools/signers/gcloud-kms-mldsa $KMS_KEY_VERSION" \
+            --data-key keys/data-key.pub.pem --data-signer "tools/signers/gcloud-kms-mldsa $DATA_KMS_KEY_VERSION"

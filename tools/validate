@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
 # Copyright (c) 2026 Conformal Shield Registry contributors
-"""Check every shield (or the ones named) and the generated files.
+"""Check every package (or the ones named) and the generated files.
 
-    tools/validate [--strict] [shields/<dir> ...]
+    tools/validate [--strict] [<package dir> ...]
 
-Per shield: shield.toml against the schema; directory name, required files
-and README sections; package name; Beefile against shield.toml (name, tree
-id, selector = kernel lines, rodata generator runs); program sections;
-versions and kernel lines; affected and relevance data; SPDX headers;
-no-exploit heuristics and no binaries. For the repository: the catalog and
-the README table are what tools/export-registry writes.
+Per package: shield.toml against the schema; directory name, required
+files and README sections; package name; the Beefile is a plain upstream
+Beefile naming the package; builds (variants, upatches, requires, audit
+inputs) and every rodata generator run on each build's staged sources;
+program sections of BPF packages; versions; affected and relevance data;
+SPDX headers; no-exploit heuristics and no binaries. For the repository:
+the display catalog and the README table are what tools/export-registry
+writes, every shield CVE has a generator input and an OSV file, and the
+entries records/cves.json writes in record format hold at
+their releases in records/hand-cases.json (`shirudo-agent records check`,
+the binary $SHIRUDO_AGENT names or the one on PATH).
 Exit 1 on an error (with --strict also on a warning).
 """
 
@@ -18,7 +23,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,8 +34,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import shieldlib as sl  # noqa: E402
 
-SPDX = "SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause"
-CODE_SUFFIXES = {".c", ".h", ".py", ".sh"}
+SPDX = "SPDX-License-Identifier:"
+LICENSES = ("GPL-2.0 OR BSD-2-Clause", "BSD-2-Clause", "BSD-2-Clause AND BSD-3-Clause")
+CODE_SUFFIXES = {".c", ".h", ".py", ".sh", ".js", ".mjs", ".cjs", ".java", ".php"}
+# What the fork's bpm build reads of a Beefile; anything else it refuses.
+BEEFILE_KEYS = {"package": {"name", "description", "license", "authors"}, "files": {"source", "target"},
+                "upatches": {"source", "type", "load_target", "unload_target", "uprobe_root", "rodata"},
+                "rodata": {"symbol", "input", "generator", "update"}}
 EXPLOIT_PATTERNS = [
     (r"\bcommit_creds\b", "commit_creds (privilege escalation payload)"),
     (r"\bprepare_kernel_cred\b", "prepare_kernel_cred (privilege escalation payload)"),
@@ -45,6 +57,11 @@ EXPLOIT_PATTERNS = [
     (r"/etc/(passwd|shadow|sudoers)\b[^\n]*(O_WRONLY|O_RDWR|['\"](w|a|r\+)['\"])", "writes a credential file"),
 ]
 BAD_NAMES = re.compile(r"(^|[/_.-])(exploit|pwn|poc|shellcode)([/_.-]|$)", re.I)
+# The releases shirudo-agent's distribution table gives a kernel's
+# pkg:generic/linux identity as its distro qualifier (RHEL's rebuilds read
+# as rhel-N); any other kernel has none.
+KERNEL_DISTROS = ("ubuntu-24.04", "ubuntu-26.04", "debian-12", "debian-13", "rhel-9", "rhel-10")
+
 # The version forms the installer compares (schema/distros.json compare).
 VERSION_FORMS = {
     "dpkg": re.compile(r"^(\d+:)?\d[0-9A-Za-z.+~]*-[0-9A-Za-z.+~]+$"),
@@ -99,12 +116,33 @@ def check_schema(where: str, shield: dict, report: Report) -> bool:
 
 def check_layout(directory: Path, shield: dict, report: Report) -> None:
     where = rel(directory)
-    match = sl.SHIELD_DIR.match(directory.name)
-    if not match:
-        report.error(where, "directory name must be CVE-YYYY-NNNN-<slug> (lowercase slug)")
-    elif match.group(1) not in shield["cve_ids"]:
-        report.error(where, f"{match.group(1)} from the directory name is not in cve_ids")
-    for name in ["Beefile", "README.md"] + sorted({h["program"] for h in shield["hooks"]}):
+    root = directory.parent.name
+    if root == "shields":
+        match = sl.SHIELD_DIR.match(directory.name)
+        if not match:
+            report.error(where, "directory name must be CVE-YYYY-NNNN-<slug> (lowercase slug)")
+        elif match.group(1) not in shield.get("cve_ids", []):
+            report.error(where, f"{match.group(1)} from the directory name is not in cve_ids")
+        if shield["kind"] != "cve":
+            report.error(where, "shields/ holds CVE packages (kind cve)")
+        # The CVE id is the name; a public bug name (copy-fail, sshole) is
+        # an alias that resolves to it, never the name itself.
+        if match and shield["package"] != match.group(1).lower():
+            report.error(where, f"package {shield['package']!r} must be the CVE id of the directory in lower "
+                         f"case, {match.group(1).lower()!r}; a bug name goes in aliases")
+        for alias in shield.get("aliases", []):
+            if re.search(r"cve-\d{4}-\d+", alias.lower()):
+                report.error(where, f"alias {alias!r} re-encodes a CVE id: an alias is another name of the "
+                             "bug, the CVE id is already the package name")
+    else:
+        want = {"runtimes": "runtime-loader", "support": "support"}.get(root)
+        if directory.name != shield["package"]:
+            report.error(where, f"the directory must be named after the package {shield['package']!r}")
+        if want and shield["kind"] != want:
+            report.error(where, f"{root}/ holds packages of kind {want}")
+        if root == "runtimes" and not (shield.get("runtime") and shield["package"] == f"{shield['runtime']}-runtime"):
+            report.error(where, "a loader is named <runtime>-runtime")
+    for name in ["Beefile", "README.md"] + sorted({h["program"] for h in shield.get("hooks", [])}):
         if not (directory / name).is_file():
             report.error(where, f"missing {name}")
     readme = directory / "README.md"
@@ -113,12 +151,9 @@ def check_layout(directory: Path, shield: dict, report: Report) -> None:
                     if h in sl.README_SECTIONS]
         if headings != sl.README_SECTIONS:
             report.error(where, f"README.md needs the sections {', '.join(sl.README_SECTIONS)}, in this order")
-    names = {cve.lower() for cve in shield["cve_ids"]}
-    names |= {re.sub(r"[^a-z0-9]+", "-", alias.lower()).strip("-") for alias in shield.get("aliases", [])}
-    if not any(shield["package"] == n or shield["package"].startswith(n + "-") for n in names if n):
-        report.error(where, f"package {shield['package']!r} must be the bug's canonical name (a slugged alias) "
-                     "or its CVE id in lower case, optionally with a -suffix")
     for path in git_files(directory):
+        if "vendor" in path.relative_to(directory).parts:
+            continue
         if path.suffix in CODE_SUFFIXES | {".md", ".toml", ".list", ""} and b"TODO" in path.read_bytes():
             report.error(where, f"{path.relative_to(directory)} has TODOs left")
 
@@ -132,75 +167,147 @@ def check_beefile(directory: Path, shield: dict, report: Report) -> None:
     except Exception as exc:  # noqa: BLE001
         report.error(where, f"Beefile does not parse: {exc}")
         return
+    for table, value in bee.items():
+        rows = value if isinstance(value, list) else [value]
+        if table not in BEEFILE_KEYS:
+            report.error(where, f"Beefile [{table}]: not a table upstream bpm build reads (builds, binds_to, "
+                         "aliases and the like belong in shield.toml)")
+            continue
+        for row in rows:
+            for key in set(row) - BEEFILE_KEYS[table]:
+                report.error(where, f"Beefile [{table}] {key}: not a key upstream bpm build reads")
+            for rodata in row.get("rodata", []) if table == "upatches" else []:
+                for key in set(rodata) - BEEFILE_KEYS["rodata"]:
+                    report.error(where, f"Beefile [[upatches.rodata]] {key}: not a key upstream bpm build reads")
     package = bee.get("package", {})
     for key in ("name", "description", "license", "authors"):
         if not package.get(key):
             report.error(where, f"Beefile [package] has no {key}")
     if package.get("name") != shield["package"]:
         report.error(where, f"Beefile [package].name {package.get('name')!r} != package {shield['package']!r}")
-    if package.get("license") != "GPL-2.0 OR BSD-2-Clause":
-        report.error(where, "Beefile license must be 'GPL-2.0 OR BSD-2-Clause'")
+    if package.get("license") not in LICENSES:
+        report.error(where, f"Beefile license must be one of {', '.join(LICENSES)}")
+    prepared = bool(shield.get("prepare"))
+    vendored = tuple(f"{name}/" for name in shield.get("vendor", []))
     for item in bee.get("files", []):
-        if not (directory / item.get("source", "")).is_file():
+        source = item.get("source", "")
+        if source.startswith(vendored):
+            if not (sl.VENDOR / source).is_file():
+                report.error(where, f"Beefile [[files]] source {source!r} is not in vendor/")
+        elif not (directory / source).is_file() and not prepared:
             report.error(where, f"Beefile [[files]] source {item.get('source')!r} does not exist")
     upatches = bee.get("upatches", [])
-    if len(upatches) != 1:
-        report.error(where, "Beefile needs exactly one [[upatches]]")
+    if not upatches:
+        report.error(where, "Beefile has no [[upatches]]")
     sources = [up.get("source", "") for up in upatches]
-    for up in upatches:
-        src = up.get("source", "")
-        if not src.endswith(".bpf.c") or not (directory / src).is_file():
-            report.error(where, f"Beefile upatch source {src!r} is not an existing .bpf.c file")
-        if up.get("tree", {}).get("id") != src.removesuffix(".bpf.c"):
-            report.error(where, f"Beefile [upatches.tree] id must be the upatch name {src.removesuffix('.bpf.c')!r}")
-        for rodata in up.get("rodata", []):
-            check_generator(directory, rodata, report)
-        selector = up.get("tree", {}).get("selector", {})
-        arch = selector.get("architecture")
-        if sorted(arch or []) != sorted(sl.architectures(shield)):
-            report.error(where, f"Beefile selector architecture {arch!r} != {sl.architectures(shield)}: "
-                         "a host of another architecture must refuse the package")
-        check_selector(where, shield, selector.get("kernel_release_prefix", []), report)
-        if any(h["needs_bpf_lsm"] for h in shield["hooks"]) and "CONFIG_BPF_LSM" not in selector.get("kconfig", {}):
-            report.warn(where, "a hook needs the BPF LSM but the Beefile selector has no CONFIG_BPF_LSM")
-    for hook in shield["hooks"]:
+    for src in sources:
+        if not (directory / src).is_file() and not prepared:
+            report.error(where, f"Beefile upatch source {src!r} does not exist (and no prepare makes it)")
+    if not shield.get("runtime") and not any(s.endswith(".bpf.c") for s in sources):
+        report.error(where, "a package without runtime is BPF: its upatches are .bpf.c")
+    for hook in shield.get("hooks", []):
         if hook["program"] not in sources:
-            report.error(where, f"hook program {hook['program']!r} is not the Beefile upatch source")
+            report.error(where, f"hook program {hook['program']!r} is not a Beefile upatch source")
+    check_builds(directory, shield, sources, report)
 
 
-def check_generator(directory: Path, rodata: dict, report: Report) -> None:
+def check_builds(directory: Path, shield: dict, sources: list[str], report: Report) -> None:
     where = rel(directory)
-    cfg_in, gen = directory / rodata.get("input", ""), directory / (rodata.get("generator") or [""])[-1]
+    packages = {s["package"]: s for _, s in sl.load_packages()}
+    tags = set()
+    for build in sl.builds(shield):
+        if build.variant in tags:
+            report.error(where, f"build variant {build.variant!r} is there twice (an audit build adds -audit)")
+        tags.add(build.variant)
+        for src in build.upatches or []:
+            if src not in sources:
+                report.error(where, f"build {build.variant}: upatch {src!r} is not in the Beefile")
+        if build.requires and build.requires not in packages:
+            report.error(where, f"build {build.variant}: requires {build.requires!r}, which is no package here")
+        if shield.get("runtime") in ("python", "node", "php") and shield["kind"] == "cve" and not build.requires:
+            report.error(where, f"build {build.variant}: a runtime patch requires its loader")
+        purl = build.binds_to["purl"]
+        if "hooks" in shield and not purl.startswith("pkg:generic/linux"):
+            report.error(where, f"build {build.variant}: a kernel shield binds to pkg:generic/linux")
+        if purl.startswith("pkg:generic/linux"):
+            qualifiers = dict(q.split("=", 1) for q in purl.partition("?")[2].split("&") if "=" in q)
+            if qualifiers.get("distro") not in KERNEL_DISTROS:
+                report.error(where, f"build {build.variant}: a kernel build binds pkg:generic/linux with the "
+                             f"distro qualifier of a supported release ({', '.join(KERNEL_DISTROS)}): "
+                             "a kernel without one is no distribution's, and no build is for it")
+        needs_lsm = any(h["needs_bpf_lsm"] for h in shield.get("hooks", []))
+        if needs_lsm and (build.binds_to.get("properties") or {}).get("bpf_lsm") != ["active"]:
+            report.error(where, f"build {build.variant}: a hook needs the BPF LSM, so binds_to needs "
+                         "properties.bpf_lsm = [\"active\"]")
+        for name, path in build.rodata_inputs.items():
+            if not (directory / path).is_file():
+                report.error(where, f"build {build.variant}: audit input {path!r} does not exist")
+    check_audit_twins(directory, shield, report)
+    for up in sl.load_toml(directory / "Beefile").get("upatches", []):
+        for rd in up.get("rodata", []):
+            if (rd.get("generator") or [None])[0] != "python3":
+                report.error(where, f"{up.get('source')}: a .rodata generator is run as python3 <script>: a "
+                             "release replays it from tools/stage-builds (tools/rodata-replay)")
+    if shield.get("prepare"):
+        return  # generated sources: tools/bpm-build checks the generators
+    bee = sl.load_toml(directory / "Beefile")
+    with tempfile.TemporaryDirectory() as tmp:
+        for build in sl.builds(shield):
+            try:
+                staged = sl.stage(directory, shield, build, Path(tmp), run_prepare=False)
+            except sl.StageError as err:
+                report.error(where, f"build {build.variant}: {err}")
+                continue
+            for up in bee.get("upatches", []):
+                if build.upatches is not None and up.get("source") not in build.upatches:
+                    continue
+                for rodata in up.get("rodata", []):
+                    name = rodata.get("input", "").rsplit("/", 1)[-1].split(".", 1)[0]
+                    override = {k.rsplit("/", 1)[-1].split(".", 1)[0]: v for k, v in build.rodata_inputs.items()}
+                    check_generator(staged, rodata, report, where, override.get(name))
+
+
+def check_audit_twins(directory: Path, shield: dict, report: Report) -> None:
+    """Audit and enforce are two signed builds. A runtime patch (a cve
+    package with a runtime) has its audit twin on each build,
+    `audit = true`: the same sources, the mode in its signed binds_to
+    document. A BPF build's twin names rodata inputs instead; a loader
+    has none."""
+    where = rel(directory)
+    patch = shield.get("runtime") in sl.RUNTIMES and shield["kind"] == "cve"
+    for entry in shield.get("builds", []):
+        audit = entry.get("audit")
+        variant = entry.get("variant")
+        if patch and audit is not True and not entry.get("withdrawn"):
+            report.error(where, f"build {variant}: a runtime patch has its audit twin: audit = true "
+                         "(its audit build counts the hits it would refuse and lets the call run)")
+        elif audit is True and not patch:
+            report.error(where, f"build {variant}: audit = true is a runtime patch's; a BPF build's audit "
+                         "names the rodata inputs of its twin")
+        elif isinstance(audit, dict) and shield.get("runtime"):
+            report.error(where, f"build {variant}: a runtime patch's audit twin is audit = true: its mode is "
+                         "in its binds_to document, not in rodata")
+
+
+def check_generator(staged: Path, rodata: dict, report: Report, where: str, override: str | None = None) -> None:
+    cfg_in = staged / (override or rodata.get("input", ""))
+    gen = staged / (rodata.get("generator") or [""])[-1]
     if not cfg_in.is_file() or not gen.is_file():
         report.error(where, "Beefile [[upatches.rodata]] input or generator does not exist")
         return
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "rodata.bin"
-        run = subprocess.run([sys.executable, "-I", str(gen), "--input", str(cfg_in), "--symbol",
+        run = subprocess.run([sys.executable, str(gen), "--input", str(cfg_in), "--symbol",
                               rodata.get("symbol", ""), "--output", str(out)],
-                             capture_output=True, text=True, cwd=tmp, timeout=60)
+                             capture_output=True, text=True, cwd=staged, timeout=60)
         if run.returncode or not out.is_file() or not out.stat().st_size:
             report.error(where, f"rodata generator failed on {cfg_in.name}: {run.stderr.strip()[-300:]}")
 
 
-def check_selector(where: str, shield: dict, prefixes: list[str], report: Report) -> None:
-    """The Beefile selector is exactly the newest version's kernel lines: the
-    package is signed with it, and hosts load it only where it matches."""
-    for prefix in prefixes:
-        if prefix.endswith((".", "-")):
-            report.error(where, f"selector prefix {prefix!r}: a prefix matches only at a '.', '-' or the end "
-                         "of uname -r, so a trailing one never matches")
-    if not shield["versions"]:
-        return
-    newest = max(shield["versions"], key=lambda v: tuple(int(x) for x in v["version"].split(".")))
-    lines = {p for line in newest["lines"] for p in line["kernel_release_prefix"]}
-    if lines != set(prefixes):
-        report.error(where, f"Beefile selector {sorted(prefixes)} != the kernel lines of {newest['version']} "
-                     f"{sorted(lines)}")
-
-
 def check_programs(directory: Path, shield: dict, report: Report) -> None:
     where = rel(directory)
+    if "hooks" not in shield:
+        return
     attaches = {h["attach"] for h in shield["hooks"]}
     for hook in shield["hooks"]:
         prog = directory / hook["program"]
@@ -221,12 +328,12 @@ def check_data(directory: Path, shield: dict, report: Report) -> None:
     distros = sl.load_distros()
     known = distros["distros"]
     seen = set()
-    for row in shield["affected"]["fixes"]:
+    for row in (shield.get("affected") or {}).get("fixes", []):
         label = f"affected: {row['distro']} {row['cve']}"
         if row["distro"] not in known:
             report.error(where, f"{label}: unknown distro (schema/distros.json)")
             continue
-        if row["cve"] not in shield["cve_ids"]:
+        if row["cve"] not in shield.get("cve_ids", []):
             report.error(where, f"{label}: the CVE is not in cve_ids")
         if (row["distro"], row["cve"]) in seen:
             report.error(where, f"{label} is listed twice")
@@ -238,19 +345,6 @@ def check_data(directory: Path, shield: dict, report: Report) -> None:
     versions = [v["version"] for v in shield["versions"]]
     if len(set(versions)) != len(versions):
         report.error(where, "a version is listed twice")
-    for version in shield["versions"]:
-        label = f"version {version['version']}"
-        major_minor = ".".join(version["version"].split(".")[:2])
-        names = [line["name"] for line in version["lines"]]
-        if len(set(names)) != len(names):
-            report.error(where, f"{label}: a kernel line is listed twice")
-        for line in version["lines"]:
-            if any(re.match(rf"^{re.escape(major_minor)}(\.|-|$)", p) for p in line["kernel_release_prefix"]):
-                report.error(where, f"{label} looks like its kernel line {line['name']!r}: "
-                             "a version is the shield's revision (1.0.0 first)")
-            for distro in line.get("distros", []):
-                if distro not in known:
-                    report.error(where, f"{label}: line {line['name']!r}: unknown distro {distro!r}")
     check_relevance(where, shield, bool(distros.get("upstream_kernels")), report)
 
 
@@ -279,7 +373,7 @@ def check_relevance(where: str, shield: dict, has_upstream: bool, report: Report
     for marker in markers:
         if re.fullmatch(r"CVE-\d{4}-\d{4,}", marker) and marker not in shield["cve_ids"]:
             report.error(where, f"relevance: fix marker {marker} is not in cve_ids")
-    subjects = {fix["subject"] for fix in shield["fixes"]}
+    subjects = {fix["subject"] for fix in shield.get("fixes", [])}
     if markers and not any(m in subjects or m in shield["cve_ids"] for m in markers):
         report.warn(where, "relevance: no fix marker is a CVE id or an upstream fix subject")
     if (fixed or introduced) and not has_upstream:
@@ -289,21 +383,27 @@ def check_relevance(where: str, shield: dict, has_upstream: bool, report: Report
 def check_files(directory: Path, report: Report) -> None:
     for path in git_files(directory):
         name, inside = rel(path), path.relative_to(directory).as_posix()
+        parts = path.relative_to(directory).parts
         data = path.read_bytes()
         if b"\0" in data:
-            report.error(name, "binary file: shields hold source and metadata only")
+            report.error(name, "binary file: packages hold source and metadata only (builds make the rest)")
             continue
         if BAD_NAMES.search(inside):
             report.error(name, "file name suggests exploit code")
-        if path.suffix not in CODE_SUFFIXES:
-            continue
+        if path.suffix not in CODE_SUFFIXES or "vendor" in parts:
+            continue  # vendored code keeps its own license header (VENDOR.md)
         text = data.decode("utf-8", errors="replace")
-        if SPDX not in "\n".join(text.splitlines()[:5]):
-            report.error(name, f"missing '{SPDX}' in the first lines")
+        head = "\n".join(text.splitlines()[:6])
+        test = parts[0] in ("test", "tests")
+        if SPDX not in head or not any(f"{SPDX} {lic}" in head for lic in LICENSES):
+            # Test fixtures stand in for application code; the rest is ours.
+            (report.warn if test else report.error)(name, f"missing '{SPDX} <{' | '.join(LICENSES)}>' in the first lines")
         for pattern, what in EXPLOIT_PATTERNS:
             hit = re.search(pattern, text, re.I)
             if hit:
-                report.error(f"{name}:{text.count(chr(10), 0, hit.start()) + 1}", f"no-exploit heuristic: {what}")
+                where = f"{name}:{text.count(chr(10), 0, hit.start()) + 1}"
+                # Tests check that a refusal holds, which may mean doing what is refused.
+                (report.warn if test else report.error)(where, f"no-exploit heuristic: {what}")
 
 
 def check_generated(report: Report) -> None:
@@ -311,18 +411,66 @@ def check_generated(report: Report) -> None:
         report.error(rel(sl.REGISTRY), "out of date: run tools/export-registry --write")
     text = sl.README.read_text(encoding="utf-8")
     if sl.TABLE_BEGIN not in text or sl.TABLE_END not in text:
-        report.error("README.md", "shield table markers are missing")
+        report.error("README.md", "package table markers are missing")
     elif sl.splice_readme(text, sl.readme_table()) != text:
-        report.error("README.md", "shield table is out of date: run tools/export-registry --write")
+        report.error("README.md", "package table is out of date: run tools/export-registry --write")
+
+
+def check_records(report: Report, required: set[str]) -> None:
+    """Check all declared IDs, then ask the agent to evaluate the release cases."""
+    directory = sl.ROOT / "records"
+    try:
+        spec = json.loads((directory / "cves.json").read_bytes())
+        ids = [row["id"] for row in spec["cves"]]
+        if any(not isinstance(ident, str) for ident in ids) or len(set(ids)) != len(ids):
+            raise ValueError("every entry needs a unique CVE id")
+        by_id = {row["id"]: row for row in spec["cves"]}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        report.error("records/cves.json", str(exc))
+        return
+    for cve in sorted(required - set(ids)):
+        report.error("records/cves.json", f"missing generator input for {cve}")
+    for cve in sorted(required):
+        path = directory / f"{cve}.json"
+        try:
+            doc = json.loads(sl.record_bytes(path, cve))
+            # The agent's check below evaluates the spec in isolation. Also
+            # verify that these entries reached the record that is signed.
+            expected = []
+            for entry in by_id.get(cve, {}).get("affected", []):
+                origin = dict(entry["database_specific"], source="shirudo")
+                expected.append(dict(entry, database_specific=origin))
+            actual = [a for a in doc["affected"] if a.get("database_specific", {}).get("source") == "shirudo"]
+            if len(actual) != len(expected) or any(entry not in actual for entry in expected):
+                raise ValueError("derived entries differ from records/cves.json, rebuild the record")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            report.error(rel(path), str(exc))
+
+    agent = os.environ.get("SHIRUDO_AGENT") or shutil.which("shirudo-agent")
+    if not agent:
+        report.warn("records/hand-cases.json", "not checked: no shirudo-agent "
+                    "($SHIRUDO_AGENT or PATH, at tools/build.lock shirudo_agent_commit)")
+        return
+    try:
+        res = subprocess.run([agent, "records", "check", "--spec", str(sl.ROOT / "records" / "cves.json"),
+                              "--cases", str(sl.ROOT / "records" / "hand-cases.json")],
+                             capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        report.error("records/hand-cases.json", f"shirudo-agent records check: {exc}")
+        return
+    if res.returncode != 0:
+        for line in (res.stderr.strip() or f"exit {res.returncode}").splitlines():
+            report.error("records/hand-cases.json", line.removeprefix("shirudo-agent records check: "))
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("shields", nargs="*", type=Path, help="shield directories (default: all)")
+    parser.add_argument("shields", nargs="*", type=Path, help="package directories (default: all)")
     parser.add_argument("--strict", action="store_true", help="fail on warnings too")
     args = parser.parse_args(argv)
     report = Report()
-    dirs = [p.resolve() for p in args.shields] or sl.shield_dirs()
+    required: set[str] = set()
+    dirs = [p.resolve() for p in args.shields] or sl.package_dirs()
     for directory in dirs:
         where = rel(directory)
         try:
@@ -332,6 +480,8 @@ def main(argv: list[str] | None = None) -> int:
             continue
         if not check_schema(where, shield, report):
             continue
+        if shield["kind"] == "cve":
+            required.update(shield["cve_ids"])
         check_layout(directory, shield, report)
         check_beefile(directory, shield, report)
         check_programs(directory, shield, report)
@@ -339,11 +489,12 @@ def main(argv: list[str] | None = None) -> int:
         check_files(directory, report)
     if not args.shields:
         check_generated(report)
+        check_records(report, required)
     for line in report.warnings:
         print(f"warning: {line}")
     for line in report.errors:
         print(f"error: {line}")
-    print(f"validate: {len(dirs)} shield(s), {len(report.errors)} error(s), {len(report.warnings)} warning(s)")
+    print(f"validate: {len(dirs)} package(s), {len(report.errors)} error(s), {len(report.warnings)} warning(s)")
     return 1 if report.errors or (args.strict and report.warnings) else 0
 
 

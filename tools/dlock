@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
+# Copyright (c) 2026 Conformal Shield Registry contributors
+#
+# tools/dlock <command...> -- run a command while holding the container
+# lock, so that the tools and the tests of the packages run one container
+# at a time on a shared machine. SHIELD_DOCKER_LOCK names the lock file.
+exec 9>"${SHIELD_DOCKER_LOCK:-/tmp/shirudo-shields.docker.lock}"
+flock 9
+exec "$@"
