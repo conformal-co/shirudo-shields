@@ -49,7 +49,8 @@ against this tree (prepare may add files, never change one), and its
 then may the code key sign, through --signer.
 
 oras and zot are the pinned ones of tools/oci-tools.lock
-(tools/fetch-oci-tools). Registry credentials: PUBLISH_REGISTRY_USERNAME,
+(tools/fetch-oci-tools). Registry credentials: PUBLISH_REGISTRY_CREDENTIAL_HELPER
+(a docker credential helper, such as gcloud, asked for each request), or PUBLISH_REGISTRY_USERNAME,
 PUBLISH_REGISTRY_PASSWORD (oras logs in with a registry config file of
 its own; never passed to a container).
 """
@@ -372,7 +373,8 @@ def run(args: argparse.Namespace) -> int:
     oras_bin, zot_bin = oc.tool_paths(args.oci_tools)
     expires_in = args.expires or parse_duration(DEFAULT_EXPIRES)
     reg = oc.Oras(oras_bin, args.registry, args.plain_http,
-                  os.environ.get("PUBLISH_REGISTRY_USERNAME"), os.environ.get("PUBLISH_REGISTRY_PASSWORD"))
+                  os.environ.get("PUBLISH_REGISTRY_USERNAME"), os.environ.get("PUBLISH_REGISTRY_PASSWORD"),
+                  os.environ.get("PUBLISH_REGISTRY_CREDENTIAL_HELPER") or None)
     try:
         plans = plan(reg, ns, set(args.package or []) or None)
         if not any(p.current and not p.withdrawn for p in plans):
