@@ -110,7 +110,8 @@ jobs:
     if: always() && needs.gate.outputs.publish == 'true' && (needs.build.result == 'success' || needs.build.result == 'skipped' && github.event_name == 'workflow_dispatch' && inputs.dry_run)
     runs-on: ubuntu-24.04
     environment: release
-    timeout-minutes: 30
+    # A first release builds, signs and pushes every build of every package.
+    timeout-minutes: 240
     permissions:
       contents: read
       id-token: write
@@ -164,6 +165,7 @@ jobs:
           echo "$DIGEST  $RUNNER_TEMP/staged-artifact/staged.tar" | sha256sum -c --quiet -
           mkdir -p "$RUNNER_TEMP/staged"
           tar -xf "$RUNNER_TEMP/staged-artifact/staged.tar" -C "$RUNNER_TEMP/staged" --no-same-owner --no-same-permissions
+          rm "$RUNNER_TEMP/staged-artifact/staged.tar"
 
       - id: gcp
         uses: google-github-actions/auth@ba79af03959ebeac9769e648f473a284504d9193 # v2.1.10
@@ -225,8 +227,8 @@ jobs:
         env:
           REGISTRY: ${{ secrets.SHIELD_REGISTRY }}
           NAMESPACE: ${{ secrets.SHIELD_NAMESPACE }}
-          PUBLISH_REGISTRY_USERNAME: oauth2accesstoken
-          PUBLISH_REGISTRY_PASSWORD: ${{ steps.gcp.outputs.access_token }}
+          # gcloud's helper renews the token: the access token below lasts 30 minutes.
+          PUBLISH_REGISTRY_CREDENTIAL_HELPER: gcloud
           SHIRUDO_BUILD_IMAGE: ${{ secrets.SHIRUDO_BUILD_IMAGE }}
           CERT_SHA256: ${{ vars.SHIRUDO_RELEASE_CERT_SHA256 }}
           KMS_KEY_VERSION: ${{ secrets.SHIRUDO_KMS_KEY_VERSION }}

@@ -48,12 +48,16 @@ class Oras:
     """One registry host, as the oras CLI reaches it."""
 
     def __init__(self, binary: Path, host: str, plain_http: bool = False,
-                 username: str | None = None, password: str | None = None) -> None:
+                 username: str | None = None, password: str | None = None,
+                 credential_helper: str | None = None) -> None:
         self.binary, self.host, self.plain_http = str(binary), host, plain_http
         self.dir = Path(tempfile.mkdtemp(prefix="shields-oras."))
         self.config = self.dir / "config.json"
-        self.config.write_text("{}", encoding="utf-8")
-        if username:
+        # A credential helper (docker-credential-<name>) hands oras a fresh token for each
+        # request; a login keeps one token, which can expire during a long release.
+        helpers = {"credHelpers": {host: credential_helper}} if credential_helper else {}
+        self.config.write_text(json.dumps(helpers), encoding="utf-8")
+        if username and not credential_helper:
             self.run(["login", "--username", username, "--password-stdin", host], input=(password or "").encode())
 
     def close(self) -> None:
