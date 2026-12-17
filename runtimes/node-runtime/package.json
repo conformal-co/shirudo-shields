@@ -1,0 +1,15 @@
+{
+  "name": "shirudo-node-runtime",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Build inputs of node-runtime.js: the libraries esbuild bundles into the loader",
+  "license": "BSD-2-Clause",
+  "dependencies": {
+    "import-in-the-middle": "3.6.0",
+    "require-in-the-middle": "8.0.1",
+    "semver": "7.8.6"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Authors of shirudo
+
+[package]
+name = "node-runtime"
+description = "The Node.js runtime-patch loader: applies the node runtime patches to CommonJS and ES modules of matching npm package versions"
+license = "BSD-2-Clause"
+authors = ["Authors of shirudo"]
+
+[[upatches]]
+type = "node"
+source = "node-runtime.js"

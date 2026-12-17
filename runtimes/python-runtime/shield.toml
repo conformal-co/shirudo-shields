@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: BSD-2-Clause
+schema = 2
+package = "python-runtime"
+kind = "runtime-loader"
+title = "Python runtime-patch loader: a sitecustomize that wraps the functions the python patches name, in the distribution versions they bind to"
+runtime = "python"
+prepare = ["python3", "build_loader.py", "python-runtime.py", "build/python-runtime.py"]
+
+[[versions]]
+version = "1.0.0"
+
+[[versions]]
+version = "1.1.0"
+
+# 1.2.0: audit mode. A patch whose signed binds_to document says
+# "mode": "audit" (shirudo-binds-to/2) counts and reports its hits and
+# lets the call run; hits are counted in /run/shirudo-runtime-counters.
+[[versions]]
+version = "1.2.0"
+
+# Separate the bundled loader from the source checked by the release signer.
+[[versions]]
+version = "1.2.1"
+
+[[builds]]
+variant = "any"
+binds_to = { purl = "pkg:generic/python" }

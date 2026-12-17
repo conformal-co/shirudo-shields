@@ -1,0 +1,37 @@
+schema = 2
+package = "inventory-live"
+kind = "support"
+title = "Records each file executed or mapped for execution, per cgroup, for shirudo inventory"
+
+[[versions]]
+version = "1.0.0"
+
+# Every program is an LSM program (lsm/bprm_committed_creds, lsm/mmap_file,
+# lsm/file_mprotect), so a build needs the BPF LSM. One build per
+# supported distribution, a range per kernel line it ships, closed at the
+# line: a newer line is added once it has loaded there. Loaded on Ubuntu
+# 24.04 (6.8) and Debian 13 (6.12); the other lines have the same hooks
+# and helpers (all in 5.14).
+[[builds]]
+variant = "ubuntu-24.04"
+binds_to = { purl = "pkg:generic/linux?distro=ubuntu-24.04&arch=x86_64", ranges = [{ introduced = "6.8", fixed = "6.9" }, { introduced = "6.11", fixed = "6.12" }, { introduced = "6.14", fixed = "6.15" }, { introduced = "6.17", fixed = "6.18" }, { introduced = "7.0", fixed = "7.1" }], properties = { bpf_lsm = ["active"] } }
+
+[[builds]]
+variant = "ubuntu-26.04"
+binds_to = { purl = "pkg:generic/linux?distro=ubuntu-26.04&arch=x86_64", ranges = [{ introduced = "7.0", fixed = "7.1" }], properties = { bpf_lsm = ["active"] } }
+
+[[builds]]
+variant = "debian-12"
+binds_to = { purl = "pkg:generic/linux?distro=debian-12&arch=x86_64", ranges = [{ introduced = "6.1", fixed = "6.2" }, { introduced = "6.12", fixed = "6.13" }], properties = { bpf_lsm = ["active"] } }
+
+[[builds]]
+variant = "debian-13"
+binds_to = { purl = "pkg:generic/linux?distro=debian-13&arch=x86_64", ranges = [{ introduced = "6.12", fixed = "6.13" }, { introduced = "7.2", fixed = "7.3" }, { introduced = "7.3", fixed = "7.4" }], properties = { bpf_lsm = ["active"] } }
+
+[[builds]]
+variant = "rhel-9"
+binds_to = { purl = "pkg:generic/linux?distro=rhel-9&arch=x86_64", ranges = [{ introduced = "5.14", fixed = "5.15" }], properties = { bpf_lsm = ["active"] } }
+
+[[builds]]
+variant = "rhel-10"
+binds_to = { purl = "pkg:generic/linux?distro=rhel-10&arch=x86_64", ranges = [{ introduced = "6.12", fixed = "6.13" }], properties = { bpf_lsm = ["active"] } }
