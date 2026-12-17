@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Authors of shirudo
+
+[package]
+name = "python-runtime"
+description = "The Python runtime-patch loader: applies the python runtime patches to the modules of matching distribution versions, at import or at once when already imported"
+license = "BSD-2-Clause"
+authors = ["Authors of shirudo"]
+
+[[upatches]]
+type = "python"
+source = "build/python-runtime.py"

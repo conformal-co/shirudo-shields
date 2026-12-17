@@ -1,0 +1,72 @@
+docker: container 23176b4be54f cgroup /system.slice/docker-23176b4be54f0cb55fab0e7c0e561ae296f7851e1b1240afa67a2a4939aa47e1.scope id 12969; md5sum stat via /proc/pid/root: 0:48 265942
+PASS docker exec of md5sum recorded with the container's cgroup id: 0:48	265942	12969	3	2	61017	1292167915411	1292167915411
+PASS docker exec posted to inv_new
+overlay: path | stat via /proc/pid/root | /proc/pid/maps | in inv_seen as
+overlay: /usr/bin/sleep | 0:48 266009 | 0:48 266009 | [('0:48', 266009)] MATCH-stat
+overlay: /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 | 0:48 266411 | 0:48 266411 | [('0:48', 266411)] MATCH-stat
+overlay: /usr/lib/x86_64-linux-gnu/libc.so.6 | 0:48 266431 | 0:48 266431 | [('0:48', 266431)] MATCH-stat
+overlay: 3 mapped files match stat() through /proc/pid/root, 0 do not
+PASS overlay dev/ino from BPF equal stat() via /proc/<pid>/root
+PASS library dlopen'd by an exited cron job recorded: 253:1	271309	13048	2	1	61099	1348393579945	1348393579945 (cron output: inv_test() = 42)
+cgroup id 13048 resolves to: /sys/fs/cgroup/system.slice/cron.service
+PASS library dlopen'd by an exited transient unit recorded: 253:1	271310	13127	2	1	61116	1350918279136	1350918279136
+cgroup id 13127 resolves to: <gone: cgroup removed after the process exited>
+PASS PROT_READ mapping by python3 recorded
+PASS PROT_READ mapping by a non-runtime binary not recorded
+INFO module /opt/invtest/invmod.py imported by python3 (read(), not mmap) is not recorded: expected gap
+PASS numpy extension module recorded (/usr/lib/python3/dist-packages/numpy/core/_multiarray_umath.cpython-312-x86_64-linux-gnu.so)
+PASS JDK modules image mapped read-only by java recorded
+INFO jar on the classpath not recorded: java reads jars with read(), not mmap
+runtime set: 2 runtime executables marked, 367 read-only mappings by them
+PASS overlay same xino=off lowerbin: stat 0:50 271806 equals inv_seen
+PASS overlay same xino=off upperbin: stat 0:50 271807 equals inv_seen
+INFO mount: overlay /mnt/invov overlay rw,relatime,lowerdir=/opt/invov/lo,upperdir=/opt/invov/up,workdir=/opt/invov/wk,uuid=on,nouserxattr 0 0
+KNOWN overlay split xino=off lowerbin: stat 0:52 2417, inv_seen has the overlay's device: [0:50 2417;]
+KNOWN overlay split xino=off upperbin: stat 0:51 271805, inv_seen has the overlay's device: [0:50 271805;]
+INFO mount: overlay /mnt/invov overlay rw,relatime,lowerdir=/run/invov/lo,upperdir=/opt/invov/up,workdir=/opt/invov/wk,uuid=on,xino=off,nouserxattr 0 0
+PASS overlay split xino=on lowerbin: stat 0:50 9223372036854778228 equals inv_seen
+PASS overlay split xino=on upperbin: stat 0:50 271805 equals inv_seen
+INFO mount: overlay /mnt/invov overlay rw,relatime,lowerdir=/run/invov/lo,upperdir=/opt/invov/up,workdir=/opt/invov/wk,uuid=on,xino=on,nouserxattr 0 0
+PASS overlay split xino=auto lowerbin: stat 0:50 9223372036854778231 equals inv_seen
+PASS overlay split xino=auto upperbin: stat 0:50 271805 equals inv_seen
+INFO mount: overlay /mnt/invov overlay rw,relatime,lowerdir=/run/invov/lo,upperdir=/opt/invov/up,workdir=/opt/invov/wk,uuid=on,nouserxattr 0 0
+counter hit 1928
+counter insert 217
+counter ringbuf_drop 0
+counter insert_failed 0
+counter kind_added 47
+counter runtime_marked 2
+counter runtime_read 367
+FAILS 0
+btrfs: super block device 0:50
+PASS btrfs /mnt/btr/top1: stat 0:51 257 equals inv_seen
+PASS btrfs /mnt/btr/@a/bin1: stat 0:52 257 equals inv_seen
+PASS btrfs /mnt/btr/@b/bin1: stat 0:53 257 equals inv_seen
+btrfs: inv_seen 0:53	257	12920	3	2	61445	1358113950247	1358113950247
+btrfs: inv_seen 0:51	257	12920	3	2	61435	1358076479553	1358076479553
+btrfs: inv_seen 0:52	257	12920	3	2	61440	1358092583949	1358092583949
+counter hit 225
+counter insert 55
+counter ringbuf_drop 0
+counter insert_failed 0
+counter kind_added 20
+counter runtime_marked 0
+counter runtime_read 0
+FAILS 0
+lru: max_entries 64, 49 entries after 300+ distinct files; inserts 322 insert_failed 0
+PASS inv_seen holds at most 64 entries (49)
+PASS oldest entry evicted
+PASS newest entry present
+PASS entry hit every 5 inserts survived: 253:1	271800	12920	2	60	61684	1359439503987	1360479636659
+PASS no failed inserts
+lru: after 7500 more first sightings undrained: ringbuf_drop 491, insert 7370
+PASS ring buffer full counts drops
+lru: inv-read: 6553 events
+counter hit 4
+counter insert 11
+counter ringbuf_drop 0
+counter insert_failed 0
+counter kind_added 2
+counter runtime_marked 0
+counter runtime_read 0
+FAILS 0

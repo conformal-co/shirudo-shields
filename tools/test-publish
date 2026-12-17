@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
+# Copyright (c) 2026 Conformal Shield Registry contributors
+"""Test tools/publish against a loopback zot with throwaway keys in a tmpfs.
+
+    tools/test-publish --shirudo-src DIR [--vmlinux FILE] [--staged DIR] [--package NAME ...]
+
+On a copy of this tree (default packages: the three kernel shields):
+  1. publish; check the entry point, every index, build, certificate
+     referrer, record and data-key signature against the layout;
+  2. publish again: nothing is built, the build digests stay, the
+     generation goes up;
+  3. change a file of a published build in the copy and verify refusal;
+  4. withdraw a build in the copy and check that it leaves the index.
+Nothing leaves loopback; the keys and the registry are removed afterwards.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import datasig  # noqa: E402
+import oras as oc  # noqa: E402
+import shieldlib as sl  # noqa: E402
+
+NS = "test/shields"
+DEFAULT = ["cve-2026-31431", "cve-2026-98432", "cve-2026-99567"]
+BPM_CONFIG = "application/vnd.shirudo.bpm.config.v1+json"
+BPM_KEY = "application/vnd.shirudo.bpm.public-key.v1+der"
+failures: list[str] = []
+
+
+def check(cond: bool, what: str) -> None:
+    print(f"{'ok  ' if cond else 'FAIL'} {what}", flush=True)
+    if not cond:
+        failures.append(what)
+
+
+def copy_tree(dest: Path) -> Path:
+    files = subprocess.run(["git", "-C", str(sl.ROOT), "ls-files", "-co", "--exclude-standard"],
+                           check=True, capture_output=True, text=True).stdout.split("\n")
+    for name in filter(None, files):
+        src = sl.ROOT / name
+        if src.is_file():
+            (dest / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest / name)
+    return dest
+
+
+def tree_packages(tree: Path) -> list[Path]:
+    return sorted(d.parent for root in sl.PACKAGE_ROOTS for d in (tree / root).glob("*/shield.toml"))
+
+
+def find(tree: Path, name: str) -> Path:
+    return next(d for d in tree_packages(tree) if sl.load_toml(d / "shield.toml")["package"] == name)
+
+
+def publish(tree: Path, reg: str, args: argparse.Namespace, key: Path, expect_ok: bool = True) -> str:
+    cmd = [sys.executable, str(tree / "tools" / "publish"), "--registry", reg, "--namespace", NS, "--plain-http",
+           "--oci-tools", str(args.oci_tools), "--shirudo-src", str(args.shirudo_src), "--test-key",
+           "--data-signer", f"{sys.executable} {tree / 'tools/signers/test-key'} sign {key / 'key.pem'}",
+           "--data-key", str(key / "key.pub.pem"), "--expires", "2d", "--skip-validate"]
+    cmd += ["--vmlinux", str(args.vmlinux)] if args.vmlinux else []
+    cmd += ["--staged", str(args.staged)] if args.staged else []
+    for p in args.package:
+        cmd += ["--package", p]
+    run = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    print("\n".join("    " + line for line in run.stdout.splitlines() if not line.startswith("wrote ")))
+    check((run.returncode == 0) == expect_ok, f"publish exits {'0' if expect_ok else 'non-zero'}")
+    return run.stdout
+
+
+def signed(reg: oc.Oras, signer: datasig.DataSigner, repo: str, tag: str) -> tuple[dict, str]:
+    body, digest = reg.manifest(repo, tag)
+    refs = reg.referrers(repo, digest, datasig.MEDIA_TYPE)
+    ok = False
+    for ref in refs:
+        m = json.loads(reg.manifest(repo, ref["digest"])[0])
+        if m.get("subject", {}).get("digest") != digest or m.get("artifactType") != datasig.MEDIA_TYPE:
+            continue
+        if len(m["layers"]) != 1 or m["layers"][0]["mediaType"] != datasig.MEDIA_TYPE:
+            continue
+        try:
+            signer.verify(body, reg.blob(repo, m["layers"][0]["digest"]))
+            ok = True
+        except datasig.SignError:
+            pass
+    check(ok, f"{repo}:{tag} has a data-key signature referrer that verifies")
+    return json.loads(body), digest
+
+
+def layer(reg: oc.Oras, repo: str, manifest: dict, media: str) -> bytes:
+    layers = manifest.get("layers") or []
+    check(manifest.get("artifactType") == media and len(layers) == 1 and layers[0]["mediaType"] == media,
+          f"{repo}: one layer of {media}")
+    return reg.blob(repo, layers[0]["digest"])
+
+
+def inspect(reg: oc.Oras, signer: datasig.DataSigner, tree: Path, packages: list[str], generation: int) -> dict:
+    entry_m, _ = signed(reg, signer, f"{NS}/shield-catalog", "stable")
+    entry = json.loads(layer(reg, f"{NS}/shield-catalog", entry_m, "application/vnd.conformal.shield-catalog.v1+json"))
+    check(entry.get("generation") == generation, f"entry point generation {entry.get('generation')} == {generation}")
+    check(bool(entry.get("expires")), "entry point has expires")
+    check(sorted(p["package"] for p in entry["packages"]) == sorted(packages), "entry point lists the packages")
+    shields = {s["package"]: (d, s) for d, s in ((d, sl.load_toml(d / "shield.toml")) for d in tree_packages(tree))}
+    digests = {}
+    for name in packages:
+        directory, shield = shields[name]
+        repo = f"{NS}/{name}"
+        version = sl.current_version(shield)["version"]
+        index, _ = signed(reg, signer, repo, version)
+        ann = index.get("annotations") or {}
+        check(index.get("mediaType") == oc.INDEX_MEDIA, f"{repo}:{version} is an OCI image index")
+        check(ann.get("dev.shirudo.package.name") == name and ann.get("dev.shirudo.package.version") == version,
+              f"{repo}:{version} names its package and version")
+        check(ann.get("dev.shirudo.package.kind") == shield["kind"] and "dev.shirudo.expires" in ann
+              and "org.opencontainers.image.created" in ann, f"{repo}:{version} package annotations")
+        if shield.get("cve_ids"):
+            check(ann.get("dev.shirudo.package.mitigates") == ",".join(shield["cve_ids"]), f"{repo}: mitigates")
+        want = [b for b in sl.builds(shield) if not b.withdrawn]
+        got = {m["annotations"]["dev.shirudo.build.variant"]: m for m in index["manifests"]}
+        check(sorted(got) == sorted(b.variant for b in want), f"{repo}:{version} builds {sorted(got)}")
+        for b in want:
+            m = got.get(b.variant)
+            if not m:
+                continue
+            a = m["annotations"]
+            check(m.get("platform") == b.platform and a.get("dev.shirudo.build.mode") == b.mode
+                  and json.loads(a.get("dev.shirudo.build.binds-to", "{}")) == b.binds_to,
+                  f"{repo} {b.variant}: platform, mode, binds-to")
+            body, digest = reg.manifest(repo, b.tag(version))
+            check(digest == m["digest"] and len(body) == m["size"], f"{repo}:{b.tag(version)} is the indexed build")
+            bm = json.loads(body)
+            check(bm.get("config", {}).get("mediaType") == BPM_CONFIG and len(bm.get("layers", [])) == 1
+                  and bm["layers"][0]["mediaType"] == "application/vnd.shirudo.bpm.package.v1+gzip"
+                  and bm.get("annotations", {}).get("dev.shirudo.bpm.package.name") == name,
+                  f"{repo}:{b.tag(version)} is an upstream bpm package artifact")
+            check(bool(reg.referrers(repo, digest, BPM_KEY)), f"{repo}:{b.tag(version)} has its certificate referrer")
+            digests[(name, b.variant)] = digest
+        for cve in shield.get("cve_ids", []):
+            if shield["kind"] == "cve" or (tree / "records" / f"{cve}.json").is_file():
+                rm, _ = signed(reg, signer, f"{NS}/records", cve.lower())
+                data = layer(reg, f"{NS}/records", rm, "application/vnd.osv+json")
+                check(data == (tree / "records" / f"{cve}.json").read_bytes()
+                      and json.loads(data).get("id") == cve and "dev.shirudo.expires" in rm.get("annotations", {}),
+                      f"record {cve}")
+    return digests
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--shirudo-src", type=Path, required=True)
+    parser.add_argument("--vmlinux", type=Path)
+    parser.add_argument("--oci-tools", type=Path, default=sl.ROOT / "build" / "oci-tools")
+    parser.add_argument("--package", action="append")
+    parser.add_argument("--staged", type=Path, help="tools/stage-builds output: build from it, as a release does")
+    args = parser.parse_args(argv)
+    args.package = args.package or DEFAULT
+    args.oci_tools, args.shirudo_src = args.oci_tools.resolve(), args.shirudo_src.resolve()
+    args.staged = args.staged.resolve() if args.staged else None
+    oras_bin, zot_bin = oc.tool_paths(args.oci_tools)
+    with tempfile.TemporaryDirectory(prefix="shields-test-publish.") as tmp, \
+            tempfile.TemporaryDirectory(prefix="shields-data-key.", dir="/dev/shm") as keydir, oc.Zot(zot_bin) as zot:
+        key = Path(keydir)
+        subprocess.run([sys.executable, str(sl.ROOT / "tools/signers/test-key"), "generate", str(key)], check=True)
+        signer = datasig.DataSigner("false", key / "key.pub.pem")
+        tree = copy_tree(Path(tmp) / "repo")
+        reg = oc.Oras(oras_bin, zot.host, plain_http=True)
+
+        print("== 1. first publish")
+        publish(tree, zot.host, args, key)
+        first = inspect(reg, signer, tree, args.package, 1)
+
+        print("== 2. again, nothing changed")
+        out = publish(tree, zot.host, args, key)
+        check("+ " not in out, "nothing is built again")
+        again = inspect(reg, signer, tree, args.package, 2)
+        check(again == first, "the build digests stay")
+
+        # Check immutability while the build is still in the index, even
+        # for a one-package, one-variant test run.
+        print("== 3. a published build's file changes")
+        readme = find(tree, args.package[-1]) / "README.md"
+        original = readme.read_bytes()
+        readme.write_bytes(original + b"\nchanged\n")
+        out = publish(tree, zot.host, args, key, expect_ok=False)
+        check("immutable" in out, "refused: a published build is immutable")
+        readme.write_bytes(original)
+
+        print("== 4. withdraw a build")
+        name = args.package[0]
+        toml = find(tree, name) / "shield.toml"
+        shield = sl.load_toml(toml)
+        version = sl.current_version(shield)["version"]
+        variant = sl.builds(shield)[-1].variant
+        text = toml.read_text(encoding="utf-8")
+        base = variant.removesuffix("-audit")  # withdrawn on the entry: the build and its audit counterpart
+        toml.write_text(text.replace(f'variant = "{base}"\n', f'variant = "{base}"\nwithdrawn = "test"\n', 1),
+                        encoding="utf-8")
+        publish(tree, zot.host, args, key)
+        index = json.loads(reg.manifest(f"{NS}/{name}", version)[0])
+        variants = [m["annotations"]["dev.shirudo.build.variant"] for m in index["manifests"]]
+        check(base not in variants and variant not in variants, f"{name}: {base} left the index ({variants})")
+        check(reg.manifest(f"{NS}/{name}", f"{version}-{base}")[1] == first[(name, base)],
+              "the withdrawn build stays reachable by its tag and digest")
+
+        reg.close()
+    print(f"test-publish: {len(failures)} failure(s)")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

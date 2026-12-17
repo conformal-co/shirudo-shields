@@ -1,0 +1,56 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
+# Copyright (c) 2026 Conformal Shield Registry contributors
+"""python3 of the build container in a release: replays .rodata generators, runs no package code.
+
+tools/bpmbuild.py mounts this as python3 ahead of the image's own in PATH
+when it builds from tools/stage-builds output (tools/publish --staged),
+with the build's rodata/ directory and its index at /replay. `bpm build`
+runs a [[upatches.rodata]] generator as
+`python3 <script...> --input <file> --symbol <name> --output <file>`;
+this writes the output tools/stage-builds recorded for the same script,
+input file name and symbol, and fails for any other. The code signer's
+client (/signer/client.py, tools/bpmbuild.py's own) runs on the image's
+python3.
+"""
+
+import hashlib
+import json
+import os
+import sys
+
+REAL = "/usr/bin/python3"
+INDEX = "/replay/index.json"
+
+
+def fail(msg):
+    sys.stderr.write(f"rodata-replay: {msg}\n")
+    sys.exit(2)
+
+
+def main():
+    args = sys.argv[1:]
+    if args[:1] == ["/signer/client.py"]:
+        os.execv(REAL, [REAL, "-I", *args])
+    try:
+        cut = args.index("--input")
+        script = args[:cut]
+        opts = dict(zip(args[cut::2], args[cut + 1::2]))
+        key = json.dumps([script, opts["--input"].rsplit("/", 1)[-1], opts["--symbol"]], separators=(",", ":"))
+        output = opts["--output"]
+    except (ValueError, KeyError):
+        fail(f"not a .rodata generator call: {args!r}")
+    with open(INDEX, encoding="utf-8") as f:
+        digest = json.load(f).get(key)
+    if not digest or len(digest) != 64 or not all(c in "0123456789abcdef" for c in digest):
+        fail(f"no recorded output for {key}")
+    with open(f"/replay/{digest}.bin", "rb") as f:
+        data = f.read()
+    if hashlib.sha256(data).hexdigest() != digest:
+        fail(f"{digest}.bin does not match its digest")
+    with open(output, "wb") as f:
+        f.write(data)
+
+
+if __name__ == "__main__":
+    main()

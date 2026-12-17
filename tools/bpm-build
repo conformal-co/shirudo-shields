@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
+# Copyright (c) 2026 Conformal Shield Registry contributors
+"""Build every build of the packages (or the ones named) with Shirudo's `bpm build`.
+
+    tools/bpm-build --shirudo-src DIR --test-key [--vmlinux FILE] [--out DIR] [--variant V] [<package dir>...]
+    tools/bpm-build --shirudo-src DIR --signer CMD --cert FILE ...
+
+DIR is a Shirudo checkout with a built tools/shirudo-build/shirudo-build
+and vendor/libbpf (vendor/linux/vmlinux.h, or --vmlinux). Writes
+<out>/<package>/<variant>/<package>-<version>.bee and <out>/builds.json.
+--test-key signs with a throwaway key made in a tmpfs (tests);
+releases sign through --signer (see tools/bpmbuild.py).
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bpmbuild as bb  # noqa: E402
+import shieldlib as sl  # noqa: E402
+
+
+def main(argv: list[str] | None = None) -> int:
+    lock = sl.load_toml(sl.ROOT / "tools" / "build.lock")
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0],
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("packages", nargs="*", type=Path)
+    parser.add_argument("--shirudo-src", type=Path, default=os.environ.get("SHIRUDO_SRC"), required=False)
+    parser.add_argument("--vmlinux", type=Path)
+    parser.add_argument("--image", default=os.environ.get("SHIRUDO_BUILD_IMAGE") or lock["image"])
+    parser.add_argument("--out", type=Path, default=sl.ROOT / "build" / "bee")
+    parser.add_argument("--variant", action="append", help="only these variants (repeatable)")
+    parser.add_argument("--test-key", action="store_true", help="sign with a throwaway key in a tmpfs")
+    parser.add_argument("--signer", help="SHIRUDO_SIGNER command signing with the code key")
+    parser.add_argument("--cert", type=Path, help="the certificate (DER) of the --signer key")
+    args = parser.parse_args(argv)
+    if not args.shirudo_src:
+        parser.error("--shirudo-src (or SHIRUDO_SRC) is required")
+    dirs = [p.resolve() for p in args.packages] or sl.package_dirs()
+    packages = [(d, sl.load_toml(d / "shield.toml")) for d in dirs]
+    out = args.out.resolve()
+    try:
+        with bb.Builder(args.shirudo_src, args.image, args.vmlinux, args.signer, args.cert, args.test_key) as builder:
+            built = bb.build_all(builder, packages, out, set(args.variant or []) or None)
+    except (bb.BuildError, sl.StageError) as err:
+        print(f"bpm-build: error: {err}", file=sys.stderr)
+        return 1
+    for b in built:
+        print(f"{sl.sha256_file(b.bee)}  {b.bee.relative_to(out)}  {b.build.mode}")
+    print(f"bpm-build: {len(built)} build(s), {bb.write_manifest(built, out)}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,11 +1,10 @@
-schema = 1
+schema = 2
 package = "@PACKAGE@"
 display_name = "TODO short bug name"
 title = "TODO one line: what it refuses"
 cve_ids = ["@CVE@"]
 aliases = []
-kind = "PREVENTION"
-backend = "BPF"
+kind = "cve"
 
 [[fixes]]
 cve = "@CVE@"
@@ -25,6 +24,10 @@ fixes = []
 [[versions]]
 version = "1.0.0"
 
-[[versions.lines]]
-name = "TODO kernel line, e.g. 6.8 (Ubuntu 24.04 generic)"
-kernel_release_prefix = ["6.8.0"]
+# One build per supported distribution (distro = ubuntu-24.04, ubuntu-26.04,
+# debian-12, debian-13, rhel-9, rhel-10), a range per kernel line it was
+# checked on; each with its audit counterpart from config.audit.list.
+[[builds]]
+variant = "ubuntu-24.04"
+binds_to = { purl = "pkg:generic/linux?distro=ubuntu-24.04&arch=x86_64", ranges = [{ introduced = "6.8", fixed = "6.9" }], properties = { bpf_lsm = ["active"] } }
+audit = { "config.list" = "config.audit.list" }

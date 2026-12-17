@@ -1,0 +1,50 @@
+bench on  r1: exec n=5000 secs=9.066 rate=552/s mean_us=1813.123
+bench on  r1: exec n=2000 secs=3.628 rate=551/s mean_us=1814.120
+bench on  r1: numpy n=40 secs=7.052
+bench on  r1: mmap n=200000 secs=0.918 rate=217848/s mean_us=4.590
+bench on  r1: mmap n=200000 secs=1.006 rate=198862/s mean_us=5.029
+bench off r1: exec n=5000 secs=11.215 rate=446/s mean_us=2243.063
+bench off r1: exec n=2000 secs=4.068 rate=492/s mean_us=2033.845
+bench off r1: numpy n=40 secs=6.266
+bench off r1: mmap n=200000 secs=0.698 rate=286724/s mean_us=3.488
+bench off r1: mmap n=200000 secs=0.707 rate=282824/s mean_us=3.536
+bench on  r2: exec n=5000 secs=6.743 rate=742/s mean_us=1348.580
+bench on  r2: exec n=2000 secs=3.698 rate=541/s mean_us=1849.028
+bench on  r2: numpy n=40 secs=6.172
+bench on  r2: mmap n=200000 secs=0.825 rate=242391/s mean_us=4.126
+bench on  r2: mmap n=200000 secs=0.815 rate=245445/s mean_us=4.074
+bench off r2: exec n=5000 secs=6.413 rate=780/s mean_us=1282.541
+bench off r2: exec n=2000 secs=3.487 rate=574/s mean_us=1743.452
+bench off r2: numpy n=40 secs=6.251
+bench off r2: mmap n=200000 secs=0.670 rate=298441/s mean_us=3.351
+bench off r2: mmap n=200000 secs=0.689 rate=290411/s mean_us=3.443
+bench on  r3: exec n=5000 secs=7.034 rate=711/s mean_us=1406.881
+bench on  r3: exec n=2000 secs=3.476 rate=575/s mean_us=1738.165
+bench on  r3: numpy n=40 secs=6.692
+bench on  r3: mmap n=200000 secs=0.877 rate=228099/s mean_us=4.384
+bench on  r3: mmap n=200000 secs=0.778 rate=257168/s mean_us=3.889
+bench off r3: exec n=5000 secs=7.918 rate=631/s mean_us=1583.628
+bench off r3: exec n=2000 secs=5.942 rate=337/s mean_us=2970.878
+bench off r3: numpy n=40 secs=6.314
+bench off r3: mmap n=200000 secs=0.663 rate=301509/s mean_us=3.317
+bench off r3: mmap n=200000 secs=0.691 rate=289320/s mean_us=3.456
+stats python3 /tmp/t/exec-bench.py 5000 /bin/true: inv_exec runs=5006 mean_ns=839
+stats python3 /tmp/t/exec-bench.py 5000 /bin/true: inv_mmap_file runs=85202 mean_ns=392
+stats python3 /tmp/t/exec-bench.py 2000 /bin/ls /usr/lib: inv_exec runs=2006 mean_ns=746
+stats python3 /tmp/t/exec-bench.py 2000 /bin/ls /usr/lib: inv_mmap_file runs=52203 mean_ns=327
+stats inv-bench mmap 200000 rx /lib/x86_64-linux-gnu/libc.so.6: inv_exec runs=6 mean_ns=1134
+stats inv-bench mmap 200000 rx /lib/x86_64-linux-gnu/libc.so.6: inv_mmap_file runs=200183 mean_ns=304
+stats inv-bench mmap 200000 r /opt/invtest/data-c.bin: inv_exec runs=6 mean_ns=841
+stats inv-bench mmap 200000 r /opt/invtest/data-c.bin: inv_mmap_file runs=200183 mean_ns=252
+stats numpy x40: inv_exec runs=46 mean_ns=1304
+stats numpy x40: inv_mmap_file runs=6004 mean_ns=752
+counters: hit 237487 insert 59 ringbuf_drop 0 insert_failed 0 kind_added 16 runtime_marked 1 runtime_read 3968 
+entries: inv-read: 59 entries
+counter hit 237505
+counter insert 61
+counter ringbuf_drop 0
+counter insert_failed 0
+counter kind_added 17
+counter runtime_marked 1
+counter runtime_read 3968
+FAILS 0

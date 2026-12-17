@@ -1,0 +1,64 @@
+== bench-ubuntu2404.log
+  exec /bin/true (us/exec)     on [3609.977, 4184.327, 4320.499] off [2523.96, 3192.802, 3984.801] | median on 4184.327 off 3192.802 delta +991.525 (+31.1%)
+  exec ls (us/exec)            on [3203.652, 4351.554, 5905.608] off [4840.31, 4253.535, 4856.591] | median on 4351.554 off 4840.310 delta -488.756 (-10.1%)
+  numpy x40 (s)                on [8.197, 9.911, 13.472] off [9.616, 8.241, 8.747] | median on 9.911 off 8.747 delta +1.164 (+13.3%)
+  mmap+munmap rx libc (us)     on [6.238, 5.997, 5.949] off [7.114, 4.641, 5.027] | median on 5.997 off 5.027 delta +0.970 (+19.3%)
+  mmap+munmap r data (us)      on [5.177, 5.355, 5.882] off [7.818, 4.789, 4.806] | median on 5.355 off 4.806 delta +0.549 (+11.4%)
+   stats python3 /tmp/t/exec-bench.py 5000 /bin/true: inv_exec runs=5006 mean_ns=1421
+   stats python3 /tmp/t/exec-bench.py 5000 /bin/true: inv_mmap_file runs=85203 mean_ns=433
+   stats python3 /tmp/t/exec-bench.py 2000 /bin/ls /usr/lib: inv_exec runs=2006 mean_ns=1142
+   stats python3 /tmp/t/exec-bench.py 2000 /bin/ls /usr/lib: inv_mmap_file runs=52185 mean_ns=436
+   stats inv-bench mmap 200000 rx /lib/x86_64-linux-gnu/libc.so.6: inv_exec runs=6 mean_ns=1190
+   stats inv-bench mmap 200000 rx /lib/x86_64-linux-gnu/libc.so.6: inv_mmap_file runs=200183 mean_ns=342
+   stats inv-bench mmap 200000 r /opt/invtest/data-c.bin: inv_exec runs=7 mean_ns=1164
+   stats inv-bench mmap 200000 r /opt/invtest/data-c.bin: inv_mmap_file runs=200223 mean_ns=116
+   stats numpy x40: inv_exec runs=46 mean_ns=1381
+   stats numpy x40: inv_mmap_file runs=5999 mean_ns=1132
+== bench-debian13.log
+  exec /bin/true (us/exec)     on [3220.123, 3732.292, 3078.139] off [3142.623, 2407.486, 3147.087] | median on 3220.123 off 3142.623 delta +77.500 (+2.5%)
+  exec ls (us/exec)            on [3711.108, 3090.609, 3992.294] off [3931.759, 2861.213, 3472.956] | median on 3711.108 off 3472.956 delta +238.152 (+6.9%)
+  numpy x40 (s)                on [5.64, 5.431, 6.386] off [6.206, 5.358, 6.114] | median on 5.640 off 6.114 delta -0.474 (-7.8%)
+  mmap+munmap rx libc (us)     on [4.723, 5.191, 5.986] off [5.203, 4.603, 4.403] | median on 5.191 off 4.603 delta +0.588 (+12.8%)
+  mmap+munmap r data (us)      on [4.245, 4.868, 5.654] off [4.294, 4.369, 4.059] | median on 4.868 off 4.294 delta +0.574 (+13.4%)
+   stats python3 /tmp/t/exec-bench.py 5000 /bin/true: inv_exec runs=5003 mean_ns=852
+   stats python3 /tmp/t/exec-bench.py 5000 /bin/true: inv_mmap_file runs=85107 mean_ns=286
+   stats python3 /tmp/t/exec-bench.py 2000 /bin/ls /usr/lib: inv_exec runs=2002 mean_ns=1151
+   stats python3 /tmp/t/exec-bench.py 2000 /bin/ls /usr/lib: inv_mmap_file runs=62074 mean_ns=258
+   stats inv-bench mmap 200000 rx /lib/x86_64-linux-gnu/libc.so.6: inv_exec runs=2 mean_ns=1087
+   stats inv-bench mmap 200000 rx /lib/x86_64-linux-gnu/libc.so.6: inv_mmap_file runs=200058 mean_ns=327
+   stats inv-bench mmap 200000 r /opt/invtest/data-c.bin: inv_exec runs=3 mean_ns=1315
+   stats inv-bench mmap 200000 r /opt/invtest/data-c.bin: inv_mmap_file runs=200091 mean_ns=142
+   stats numpy x40: inv_exec runs=43 mean_ns=1131
+   stats numpy x40: inv_mmap_file runs=3775 mean_ns=580
+== bench-core-read-ubuntu2404.log
+  exec /bin/true (us/exec)     on [1813.123, 1348.58, 1406.881] off [2243.063, 1282.541, 1583.628] | median on 1406.881 off 1583.628 delta -176.747 (-11.2%)
+  exec ls (us/exec)            on [1814.12, 1849.028, 1738.165] off [2033.845, 1743.452, 2970.878] | median on 1814.120 off 2033.845 delta -219.725 (-10.8%)
+  numpy x40 (s)                on [7.052, 6.172, 6.692] off [6.266, 6.251, 6.314] | median on 6.692 off 6.266 delta +0.426 (+6.8%)
+  mmap+munmap rx libc (us)     on [4.59, 4.126, 4.384] off [3.488, 3.351, 3.317] | median on 4.384 off 3.351 delta +1.033 (+30.8%)
+  mmap+munmap r data (us)      on [5.029, 4.074, 3.889] off [3.536, 3.443, 3.456] | median on 4.074 off 3.456 delta +0.618 (+17.9%)
+   stats python3 /tmp/t/exec-bench.py 5000 /bin/true: inv_exec runs=5006 mean_ns=839
+   stats python3 /tmp/t/exec-bench.py 5000 /bin/true: inv_mmap_file runs=85202 mean_ns=392
+   stats python3 /tmp/t/exec-bench.py 2000 /bin/ls /usr/lib: inv_exec runs=2006 mean_ns=746
+   stats python3 /tmp/t/exec-bench.py 2000 /bin/ls /usr/lib: inv_mmap_file runs=52203 mean_ns=327
+   stats inv-bench mmap 200000 rx /lib/x86_64-linux-gnu/libc.so.6: inv_exec runs=6 mean_ns=1134
+   stats inv-bench mmap 200000 rx /lib/x86_64-linux-gnu/libc.so.6: inv_mmap_file runs=200183 mean_ns=304
+   stats inv-bench mmap 200000 r /opt/invtest/data-c.bin: inv_exec runs=6 mean_ns=841
+   stats inv-bench mmap 200000 r /opt/invtest/data-c.bin: inv_mmap_file runs=200183 mean_ns=252
+   stats numpy x40: inv_exec runs=46 mean_ns=1304
+   stats numpy x40: inv_mmap_file runs=6004 mean_ns=752
+== bench-core-read-debian13.log
+  exec /bin/true (us/exec)     on [1229.279, 1199.064, 1736.909] off [1096.759, 2433.918, 1957.926] | median on 1229.279 off 1957.926 delta -728.647 (-37.2%)
+  exec ls (us/exec)            on [1467.246, 2331.175, 2590.114] off [1621.584, 2647.254, 2484.915] | median on 2331.175 off 2484.915 delta -153.740 (-6.2%)
+  numpy x40 (s)                on [3.671, 5.3, 5.553] off [3.548, 6.059, 4.945] | median on 5.300 off 4.945 delta +0.355 (+7.2%)
+  mmap+munmap rx libc (us)     on [3.531, 4.768, 4.784] off [2.936, 3.429, 3.528] | median on 4.768 off 3.429 delta +1.339 (+39.0%)
+  mmap+munmap r data (us)      on [3.294, 4.476, 3.555] off [3.005, 3.891, 3.817] | median on 3.555 off 3.817 delta -0.262 (-6.9%)
+   stats python3 /tmp/t/exec-bench.py 5000 /bin/true: inv_exec runs=5003 mean_ns=827
+   stats python3 /tmp/t/exec-bench.py 5000 /bin/true: inv_mmap_file runs=85103 mean_ns=353
+   stats python3 /tmp/t/exec-bench.py 2000 /bin/ls /usr/lib: inv_exec runs=2003 mean_ns=1140
+   stats python3 /tmp/t/exec-bench.py 2000 /bin/ls /usr/lib: inv_mmap_file runs=62113 mean_ns=338
+   stats inv-bench mmap 200000 rx /lib/x86_64-linux-gnu/libc.so.6: inv_exec runs=3 mean_ns=1209
+   stats inv-bench mmap 200000 rx /lib/x86_64-linux-gnu/libc.so.6: inv_mmap_file runs=200088 mean_ns=413
+   stats inv-bench mmap 200000 r /opt/invtest/data-c.bin: inv_exec runs=3 mean_ns=952
+   stats inv-bench mmap 200000 r /opt/invtest/data-c.bin: inv_mmap_file runs=200103 mean_ns=216
+   stats numpy x40: inv_exec runs=43 mean_ns=1295
+   stats numpy x40: inv_mmap_file runs=3788 mean_ns=615

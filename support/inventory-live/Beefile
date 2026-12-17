@@ -1,0 +1,8 @@
+[package]
+name = "inventory-live"
+description = "Keep the software inventory live: record each file executed or mapped for execution, per cgroup, for shirudo inventory."
+license = "GPL-2.0 OR BSD-2-Clause"
+authors = ["Authors of shirudo"]
+
+[[upatches]]
+source = "inventory-live.bpf.c"
