@@ -14,6 +14,14 @@ on:
         description: "print the add/remove diff against the live index, push nothing"
         type: boolean
         default: true
+      staged_run:
+        description: "publish the staged builds of this earlier run of this workflow instead of staging again"
+        type: string
+        default: ""
+      staged_digest:
+        description: "with staged_run: the sha256 of that run's staged builds, as its build job printed"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -72,7 +80,7 @@ jobs:
   # digest of its archive and runs no package code (tools/publish --staged).
   build:
     needs: gate
-    if: needs.gate.outputs.publish == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
+    if: needs.gate.outputs.publish == 'true' && !(github.event_name == 'workflow_dispatch' && (inputs.dry_run || inputs.staged_run != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -107,12 +115,13 @@ jobs:
   publish:
     needs: [gate, build]
     # A dry run plans only: it has no build job to wait for.
-    if: always() && needs.gate.outputs.publish == 'true' && (needs.build.result == 'success' || needs.build.result == 'skipped' && github.event_name == 'workflow_dispatch' && inputs.dry_run)
+    if: always() && needs.gate.outputs.publish == 'true' && (needs.build.result == 'success' || needs.build.result == 'skipped' && github.event_name == 'workflow_dispatch' && (inputs.dry_run || inputs.staged_run != '' && inputs.staged_digest != ''))
     runs-on: ubuntu-24.04
     environment: release
     # A first release builds, signs and pushes every build of every package.
     timeout-minutes: 240
     permissions:
+      actions: read
       contents: read
       id-token: write
     steps:
@@ -156,10 +165,12 @@ jobs:
         with:
           name: staged-builds
           path: ${{ runner.temp }}/staged-artifact
+          run-id: ${{ inputs.staged_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: the staged builds, by digest
         if: env.DRY_RUN != '1'
         env:
-          DIGEST: ${{ needs.build.outputs.digest }}
+          DIGEST: ${{ needs.build.outputs.digest || inputs.staged_digest }}
         run: |
           test -n "$DIGEST" || { echo "::error::the build job gave no digest"; exit 1; }
           echo "$DIGEST  $RUNNER_TEMP/staged-artifact/staged.tar" | sha256sum -c --quiet -
@@ -237,5 +248,6 @@ jobs:
           echo "$CERT_SHA256  keys/conformal.der" | sha256sum -c --quiet -
           tools/publish --registry "$REGISTRY" --namespace "$NAMESPACE" \
             --shirudo-src "$RUNNER_TEMP/shirudo-src" --staged "$RUNNER_TEMP/staged" \
-            --cert keys/conformal.der --signer "tools/signers/gcloud-kms-mldsa $KMS_KEY_VERSION" \
-            --data-key keys/data-key.pub.pem --data-signer "tools/signers/gcloud-kms-mldsa $DATA_KMS_KEY_VERSION"
+            --cert keys/conformal.der --signer "tools/signers/kms-rest-mldsa $KMS_KEY_VERSION" \
+            --data-key keys/data-key.pub.pem --data-signer "tools/signers/kms-rest-mldsa $DATA_KMS_KEY_VERSION" \
+            --jobs 4 --copy-jobs 8
