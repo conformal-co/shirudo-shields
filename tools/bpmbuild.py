@@ -204,7 +204,13 @@ class Builder:
         cmd = [str(sl.DLOCK), "docker", "run", "--rm", "--cpus=2", "--network", network,
                "--ulimit", "memlock=-1:-1", "--read-only", "--tmpfs", "/tmp",
                "-u", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp", "-e", "TMPDIR=/tmp", *args]
-        run = subprocess.run(cmd, stdout=subprocess.PIPE if capture else None, text=True)
+        env = None
+        if os.environ.get("SHIELD_DOCKER_PER_WORKER") == "1":
+            # A machine of its own (a release runner): one container per worker
+            # thread at a time instead of one for the whole machine.
+            base = os.environ.get("SHIELD_DOCKER_LOCK", "/tmp/shirudo-shields.docker.lock")
+            env = {**os.environ, "SHIELD_DOCKER_LOCK": f"{base}.{threading.get_ident()}"}
+        run = subprocess.run(cmd, stdout=subprocess.PIPE if capture else None, text=True, env=env)
         if run.returncode:
             raise BuildError(f"container failed: {' '.join(args[-6:])}")
         return run.stdout or ""

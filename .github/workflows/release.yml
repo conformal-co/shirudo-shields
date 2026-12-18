@@ -124,6 +124,9 @@ jobs:
       actions: read
       contents: read
       id-token: write
+    env:
+      # The runner is the publish job's alone: containers run per worker.
+      SHIELD_DOCKER_PER_WORKER: "1"
     steps:
       - name: configuration
         env:
