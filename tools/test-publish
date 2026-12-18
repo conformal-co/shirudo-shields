@@ -70,7 +70,7 @@ def publish(tree: Path, reg: str, args: argparse.Namespace, key: Path, expect_ok
     cmd += ["--vmlinux", str(args.vmlinux)] if args.vmlinux else []
     cmd += ["--staged", str(args.staged)] if args.staged else []
     # The release publishes in parallel: so does the rehearsal.
-    cmd += ["--jobs", "4", "--copy-jobs", "8"]
+    cmd += ["--jobs", "8", "--copy-jobs", "16"]
     for p in args.package:
         cmd += ["--package", p]
     run = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

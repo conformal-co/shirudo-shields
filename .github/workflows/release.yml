@@ -253,4 +253,4 @@ jobs:
             --shirudo-src "$RUNNER_TEMP/shirudo-src" --staged "$RUNNER_TEMP/staged" \
             --cert keys/conformal.der --signer "tools/signers/kms-rest-mldsa $KMS_KEY_VERSION" \
             --data-key keys/data-key.pub.pem --data-signer "tools/signers/kms-rest-mldsa $DATA_KMS_KEY_VERSION" \
-            --jobs 4 --copy-jobs 8
+            --jobs 8 --copy-jobs 16
