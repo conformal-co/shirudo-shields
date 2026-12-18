@@ -6,8 +6,11 @@
     tools/test-publish --shirudo-src DIR [--vmlinux FILE] [--staged DIR] [--package NAME ...]
 
 On a copy of this tree (default packages: the three kernel shields):
-  1. publish; check the entry point, every index, build, certificate
-     referrer, record and data-key signature against the layout;
+  1. publish, builds and copies side by side as a release does; check the
+     entry point, every index, build, certificate referrer, record and
+     data-key signature against the layout; then publish the first
+     package one build and one copy at a time to a second registry: the
+     same indexes and the same packages, but for their signatures;
   2. publish again: nothing is built, the build digests stay, the
      generation goes up;
   3. change a file of a published build in the copy and verify refusal;
@@ -26,6 +29,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bpmbuild as bb  # noqa: E402
 import datasig  # noqa: E402
 import oras as oc  # noqa: E402
 import shieldlib as sl  # noqa: E402
@@ -62,7 +66,8 @@ def find(tree: Path, name: str) -> Path:
     return next(d for d in tree_packages(tree) if sl.load_toml(d / "shield.toml")["package"] == name)
 
 
-def publish(tree: Path, reg: str, args: argparse.Namespace, key: Path, expect_ok: bool = True) -> str:
+def publish(tree: Path, reg: str, args: argparse.Namespace, key: Path, expect_ok: bool = True,
+            packages: list[str] | None = None, jobs: tuple[int, int] = (8, 16)) -> str:
     cmd = [sys.executable, str(tree / "tools" / "publish"), "--registry", reg, "--namespace", NS, "--plain-http",
            "--oci-tools", str(args.oci_tools), "--shirudo-src", str(args.shirudo_src), "--test-key",
            "--data-signer", f"{sys.executable} {tree / 'tools/signers/test-key'} sign {key / 'key.pem'}",
@@ -70,8 +75,8 @@ def publish(tree: Path, reg: str, args: argparse.Namespace, key: Path, expect_ok
     cmd += ["--vmlinux", str(args.vmlinux)] if args.vmlinux else []
     cmd += ["--staged", str(args.staged)] if args.staged else []
     # The release publishes in parallel: so does the rehearsal.
-    cmd += ["--jobs", "8", "--copy-jobs", "16"]
-    for p in args.package:
+    cmd += ["--jobs", str(jobs[0]), "--copy-jobs", str(jobs[1])]
+    for p in packages or args.package:
         cmd += ["--package", p]
     run = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     print("\n".join("    " + line for line in run.stdout.splitlines() if not line.startswith("wrote ")))
@@ -103,6 +108,21 @@ def layer(reg: oc.Oras, repo: str, manifest: dict, media: str) -> bytes:
     check(manifest.get("artifactType") == media and len(layers) == 1 and layers[0]["mediaType"] == media,
           f"{repo}: one layer of {media}")
     return reg.blob(repo, layers[0]["digest"])
+
+
+def published(reg: oc.Oras, name: str, version: str) -> dict:
+    """A version's index, but for its times, and the content of each of its packages, but for the code key."""
+    repo = f"{NS}/{name}"
+    index = json.loads(reg.manifest(repo, version)[0])
+    times = ("org.opencontainers.image.created", "dev.shirudo.expires")
+    builds = []
+    for m in index["manifests"]:
+        manifest = json.loads(reg.manifest(repo, m["digest"])[0])
+        [package] = [x for x in manifest["layers"] if x["mediaType"] == "application/vnd.shirudo.bpm.package.v1+gzip"]
+        content = bb.bee_content(reg.blob(repo, package["digest"]))
+        del content["signer"]  # each publish of a test has a throwaway code key of its own
+        builds.append({"platform": m.get("platform"), "annotations": m.get("annotations"), "content": content})
+    return {"annotations": {k: v for k, v in index["annotations"].items() if k not in times}, "builds": builds}
 
 
 def inspect(reg: oc.Oras, signer: datasig.DataSigner, tree: Path, packages: list[str], generation: int) -> dict:
@@ -179,6 +199,15 @@ def main(argv: list[str] | None = None) -> int:
         print("== 1. first publish")
         publish(tree, zot.host, args, key)
         first = inspect(reg, signer, tree, args.package, 1)
+
+        print(f"== 1b. {args.package[0]} one build and one copy at a time, to a second registry")
+        with oc.Zot(zot_bin) as zot2:
+            reg2 = oc.Oras(oras_bin, zot2.host, plain_http=True)
+            publish(tree, zot2.host, args, key, packages=args.package[:1], jobs=(1, 1))
+            version = sl.current_version(sl.load_toml(find(tree, args.package[0]) / "shield.toml"))["version"]
+            check(published(reg2, args.package[0], version) == published(reg, args.package[0], version),
+                  f"{args.package[0]}: the same index and packages as side by side")
+            reg2.close()
 
         print("== 2. again, nothing changed")
         out = publish(tree, zot.host, args, key)
