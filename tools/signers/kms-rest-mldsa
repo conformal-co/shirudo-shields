@@ -6,14 +6,25 @@ gcloud-kms-mldsa (standard input signed with a KMS-held ML-DSA-87 key version,
 the raw signature on standard output), through the KMS REST API.
 
 gcloud starts for every signature in gcloud-kms-mldsa, about a second each;
-here it runs only to renew the access token, kept for a few minutes in a file
-only this user reads. The message itself is sent (pure ML-DSA-87). The caller
-checks every signature against the public key before it is used."""
+here it runs only to renew the access token, kept for a few minutes in a
+directory only this user can use ($RUNNER_TEMP, else $XDG_RUNTIME_DIR, else
+the temporary directory). The message itself is sent (pure ML-DSA-87); it is
+at most 64 KiB, as for gcloud-kms-mldsa. The caller checks every signature
+against the public key before it is used.
+
+A request refused with 401 renews the token, once for all the signers that
+held it; 429 and 5xx answers and network errors are retried with backoff, up
+to ATTEMPTS requests in all; any other answer fails at once. Standard output
+gets the signature and nothing else; the token is never printed."""
 
 import base64
 import fcntl
+import http.client
 import json
 import os
+import random
+import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -22,56 +33,123 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-TOKEN_AGE = 600
-CACHE = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()) / f"kms-rest-token-{os.getuid()}"
+ENDPOINT = "https://cloudkms.googleapis.com/v1/"
+# gcloud hands out a token with at least 3m45s left (google-auth renews
+# below that): one kept for less has not expired.
+TOKEN_AGE = 180
+ATTEMPTS = 6
+TIMEOUT = 60
+MAX_MESSAGE = 64 * 1024
+RETRIED = {429, 500, 502, 503, 504}
+SEGMENT = r"[A-Za-z0-9_.-]+"
+KEY_VERSION = re.compile("/".join(f"{name}/{SEGMENT}" for name in
+                                  ("projects", "locations", "keyRings", "cryptoKeys", "cryptoKeyVersions")))
 
 
-def token(renew: bool = False) -> str:
-    with open(f"{CACHE}.lock", "w") as lock:
+class Failed(Exception):
+    pass
+
+
+def cache_dir() -> Path:
+    base = os.environ.get("RUNNER_TEMP") or os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
+    path = Path(base) / f"kms-rest-mldsa-{os.getuid()}"
+    try:
+        os.mkdir(path, 0o700)
+    except FileExistsError:
+        pass
+    st = os.lstat(path)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+        raise Failed(f"{path} is not a directory of this user's alone: the access token is not kept there")
+    return path
+
+
+def token(stale: str | None = None) -> str:
+    """The kept access token, or a new one from gcloud: when none is kept, it is
+    older than TOKEN_AGE, or it is the one a request was just refused with."""
+    directory = cache_dir()
+    kept = directory / "token"
+    lock = os.open(directory / "lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
-            if not renew and time.time() - CACHE.stat().st_mtime < TOKEN_AGE:
-                cached = CACHE.read_text(encoding="ascii").strip()
-                if cached:
-                    return cached
+            fd = os.open(kept, os.O_RDONLY | os.O_NOFOLLOW)
         except FileNotFoundError:
             pass
-        fresh = subprocess.run(["gcloud", "auth", "print-access-token", "--quiet"], check=True,
-                               stdout=subprocess.PIPE, text=True).stdout.strip()
-        fd = os.open(CACHE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        else:
+            with os.fdopen(fd, "rb") as f:
+                age = time.time() - os.fstat(f.fileno()).st_mtime
+                cached = f.read().decode("ascii", "replace").strip()
+            if cached and cached != stale and 0 <= age < TOKEN_AGE:
+                return cached
+        try:
+            run = subprocess.run(["gcloud", "auth", "print-access-token", "--quiet"],
+                                 stdout=subprocess.PIPE, text=True)
+        except OSError as err:
+            raise Failed(f"gcloud: {err}") from None
+        fresh = run.stdout.strip()
+        if run.returncode or not fresh:
+            raise Failed(f"gcloud auth print-access-token failed (exit status {run.returncode})")
+        part = directory / f"token.{os.getpid()}"
+        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "w", encoding="ascii") as f:
             f.write(fresh)
+        os.replace(part, kept)
         return fresh
+    finally:
+        os.close(lock)
+
+
+def sign(url: str, body: bytes) -> bytes:
+    stale = None
+    for attempt in range(ATTEMPTS):
+        bearer = token(stale)
+        stale = None
+        request = urllib.request.Request(url, data=body, method="POST", headers={
+            "Authorization": f"Bearer {bearer}", "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+                answer = response.read()
+            try:
+                return base64.b64decode(json.loads(answer)["signature"], validate=True)
+            except (ValueError, KeyError, TypeError):
+                raise Failed("the answer carries no signature") from None
+        except urllib.error.HTTPError as e:
+            if e.code == 401:
+                # Renewed, then asked again at once.
+                print("kms-rest-mldsa: HTTP 401, renewing the access token", file=sys.stderr)
+                stale = bearer
+                continue
+            detail = e.read(300).decode(errors="replace")
+            if e.code not in RETRIED:
+                raise Failed(f"HTTP {e.code}: {detail}") from None
+            print(f"kms-rest-mldsa: HTTP {e.code}, retrying", file=sys.stderr)
+        except (OSError, http.client.HTTPException) as e:
+            print(f"kms-rest-mldsa: {getattr(e, 'reason', None) or e}, retrying", file=sys.stderr)
+        if attempt + 1 < ATTEMPTS:
+            time.sleep(min(2 ** attempt, 16) * random.uniform(0.5, 1))
+    raise Failed(f"gave up after {ATTEMPTS} requests")
 
 
 def main() -> int:
     if len(sys.argv) != 2:
         print(f"usage: {sys.argv[0]} <key version resource name>", file=sys.stderr)
         return 2
-    url = f"https://cloudkms.googleapis.com/v1/{sys.argv[1]}:asymmetricSign"
-    body = json.dumps({"data": base64.b64encode(sys.stdin.buffer.read()).decode()}).encode()
-    renew = False
-    for attempt in range(6):
-        request = urllib.request.Request(url, data=body, method="POST", headers={
-            "Authorization": f"Bearer {token(renew)}", "Content-Type": "application/json"})
-        renew = False
-        try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                sys.stdout.buffer.write(base64.b64decode(json.load(response)["signature"]))
-            return 0
-        except urllib.error.HTTPError as e:
-            detail = e.read().decode(errors="replace")[:300]
-            if e.code == 401:
-                renew = True
-            elif e.code not in (429, 500, 502, 503, 504):
-                print(f"kms-rest-mldsa: HTTP {e.code}: {detail}", file=sys.stderr)
-                return 1
-            print(f"kms-rest-mldsa: HTTP {e.code}, retrying", file=sys.stderr)
-        except (urllib.error.URLError, TimeoutError) as e:
-            print(f"kms-rest-mldsa: {e}, retrying", file=sys.stderr)
-        time.sleep(min(2 ** attempt, 16))
-    print("kms-rest-mldsa: gave up", file=sys.stderr)
-    return 1
+    if not KEY_VERSION.fullmatch(sys.argv[1]):
+        print("kms-rest-mldsa: not a key version resource name "
+              "(projects/*/locations/*/keyRings/*/cryptoKeys/*/cryptoKeyVersions/*)", file=sys.stderr)
+        return 2
+    message = sys.stdin.buffer.read(MAX_MESSAGE + 1)
+    if len(message) > MAX_MESSAGE:
+        print(f"kms-rest-mldsa: the message is longer than {MAX_MESSAGE} bytes", file=sys.stderr)
+        return 1
+    body = json.dumps({"data": base64.b64encode(message).decode("ascii")}).encode()
+    try:
+        signature = sign(f"{ENDPOINT}{sys.argv[1]}:asymmetricSign", body)
+    except Failed as err:
+        print(f"kms-rest-mldsa: {err}", file=sys.stderr)
+        return 1
+    sys.stdout.buffer.write(signature)
+    return 0
 
 
 if __name__ == "__main__":
