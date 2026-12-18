@@ -15,7 +15,7 @@ on:
         type: boolean
         default: true
       staged_run:
-        description: "publish the staged builds of this earlier run of this workflow instead of staging again"
+        description: "publish the staged builds of this earlier run of this workflow on main instead of staging again"
         type: string
         default: ""
       staged_digest:
@@ -162,7 +162,32 @@ jobs:
         run: tools/fetch-oci-tools
 
       # The staged builds, taken only if they are the bytes the build job
-      # archived: unpacked before any credential is requested.
+      # archived: unpacked before any credential is requested. With
+      # staged_run, only those of a run of this workflow on main, made by
+      # its build job at a commit main holds up to this one: the code key
+      # signs what prepare and the .rodata generators made there.
+      - name: the staged builds' run
+        if: env.DRY_RUN != '1' && inputs.staged_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGED_RUN: ${{ inputs.staged_run }}
+        run: |
+          case "$STAGED_RUN" in ''|*[!0-9]*) echo "::error::staged_run is not a run id"; exit 1 ;; esac
+          runs="repos/$GITHUB_REPOSITORY/actions/runs"
+          workflow=$(gh api "$runs/$GITHUB_RUN_ID" --jq .workflow_id)
+          gh api "$runs/$STAGED_RUN" >"$RUNNER_TEMP/staged-run.json"
+          jq -e --arg repo "$GITHUB_REPOSITORY" --argjson workflow "$workflow" '
+            .workflow_id == $workflow and .head_branch == "main" and .head_repository.full_name == $repo
+            and (.event | IN("push", "schedule", "workflow_dispatch"))' "$RUNNER_TEMP/staged-run.json" >/dev/null ||
+            { echo "::error::run $STAGED_RUN is not a run of this workflow on main"; exit 1; }
+          build=$(gh api "$runs/$STAGED_RUN/jobs" --jq '[.jobs[] | select(.name == "build") | .conclusion] | join(",")')
+          test "$build" = success || { echo "::error::run $STAGED_RUN has no successful build job ($build)"; exit 1; }
+          sha=$(jq -r .head_sha "$RUNNER_TEMP/staged-run.json")
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...$GITHUB_SHA" --jq .status)
+          case "$status" in identical|ahead) ;; *)
+            echo "::error::run $STAGED_RUN staged $sha, which is not $GITHUB_SHA or before it on main ($status)"; exit 1 ;;
+          esac
+          echo "staged builds of run $STAGED_RUN, made at $sha"
       - if: env.DRY_RUN != '1'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -175,7 +200,9 @@ jobs:
         env:
           DIGEST: ${{ needs.build.outputs.digest || inputs.staged_digest }}
         run: |
-          test -n "$DIGEST" || { echo "::error::the build job gave no digest"; exit 1; }
+          DIGEST=${DIGEST#sha256:}  # as the build job prints it, or without the prefix
+          case "$DIGEST" in *[!0-9a-f]*|'') echo "::error::the build job gave no sha256 digest"; exit 1 ;; esac
+          test ${#DIGEST} = 64 || { echo "::error::the build job gave no sha256 digest"; exit 1; }
           echo "$DIGEST  $RUNNER_TEMP/staged-artifact/staged.tar" | sha256sum -c --quiet -
           mkdir -p "$RUNNER_TEMP/staged"
           tar -xf "$RUNNER_TEMP/staged-artifact/staged.tar" -C "$RUNNER_TEMP/staged" --no-same-owner --no-same-permissions
