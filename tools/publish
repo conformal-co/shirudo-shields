@@ -35,10 +35,14 @@ signed inside by the code key (`bpm build`). Registries without the OCI
      leaves the index; a withdrawn version gets an index without
      builds. Every index, record and the entry point is pushed again
      with a new created and expires time. --dry-run stops here.
-  3. New builds: tools/bpm-build's builder (code key through --signer,
-     a KMS), `bpm push` of each to a loopback zot, `oras cp -r` of the
-     manifest and its certificate referrer to <NS>/<package> as
-     <version>-<variant>.
+  3. New builds: every build's sources staged and checked first; then
+     tools/bpm-build's builder (code key through --signer, a KMS) and
+     `bpm push` of each to a loopback zot, --jobs at a time; then `oras
+     cp -r` of each manifest and its certificate referrer to
+     <NS>/<package> as <version>-<variant>, --copy-jobs at a time. Any
+     failure stops the publish before step 4: builds not yet started are
+     not started, and a build copied before the failure is in no index
+     (the next publish builds and copies it again).
   4. Indexes, records, then the entry point at the next generation.
 
 With --staged DIR (a release: tools/stage-builds output, taken by the
@@ -68,7 +72,7 @@ import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, TypeVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bpmbuild as bb  # noqa: E402
@@ -101,11 +105,47 @@ SOURCE_URL = "https://github.com/conformal-co/shirudo-shields"
 
 
 def log(msg: str) -> None:
-    print(f"publish: {msg}", file=sys.stderr, flush=True)
+    # One write per line: workers log side by side.
+    sys.stderr.write(f"publish: {msg}\n")
+    sys.stderr.flush()
 
 
 class Refused(RuntimeError):
     pass
+
+
+# What a build or copy fails with, named by the build when it is raised again.
+FAILURES = (Refused, oc.OrasError, bb.BuildError, sl.StageError, datasig.SignError)
+
+T = TypeVar("T")
+R = TypeVar("R")
+
+
+def run_all(jobs: int, fn: Callable[[T], R], items: list[T]) -> list[R]:
+    """fn of each item, jobs at a time; the results in the order of items.
+
+    The first failure stops the rest: what has not started never starts,
+    what runs is waited for, then the failure of the first item in order
+    that failed is raised (the others are logged)."""
+    with cf.ThreadPoolExecutor(jobs) as pool:
+        futures = [pool.submit(fn, item) for item in items]
+        try:
+            cf.wait(futures, return_when=cf.FIRST_EXCEPTION)
+        finally:
+            for f in futures:
+                f.cancel()
+    failed = [f.exception() for f in futures if not f.cancelled() and f.exception() is not None]
+    for err in failed[1:]:
+        log(f"also failed: {err}")
+    if failed:
+        raise failed[0]
+    return [f.result() for f in futures]
+
+
+def positive(text: str) -> int:
+    if not text.isdigit() or int(text) < 1:
+        raise argparse.ArgumentTypeError(f"{text!r}: a number of 1 or more")
+    return int(text)
 
 
 def rfc3339(t: dt.datetime) -> str:
@@ -410,38 +450,53 @@ def run(args: argparse.Namespace) -> int:
                                args.test_key) as builder, oc.Zot(zot_bin) as zot:
                 # Finish the complete set on loopback first. A failed
                 # prepare or a stale staged source must leave the destination
-                # without any new build tags.
-                def build_one(item: tuple[VersionPlan, sl.Build]) -> tuple[VersionPlan, sl.Build, str]:
-                    p, build = item
+                # without any new build tags, and is found before the code
+                # key signs anything: every build's sources are staged and
+                # checked here, one at a time, as prepare scripts expect.
+                sources: list[tuple[Path, Path | None]] = []
+                for p, build in new:
                     if args.staged:
-                        staged, replay = staged_build(args.staged, p, build, Path(tmp))
+                        sources.append(staged_build(args.staged, p, build, Path(tmp)))
                     else:
-                        staged, replay = sl.stage(p.directory, p.shield, build,
-                                                  Path(tmp) / "src" / p.package / build.variant), None
-                    bee = builder.build(staged, build, p.version, Path(tmp) / "bee" / p.package / build.variant,
-                                        replay)
-                    return p, build, bpm_push(builder, bee, zot.host, f"{ns}/{p.package}")
+                        sources.append((sl.stage(p.directory, p.shield, build, Path(tmp) / "src" / p.package), None))
 
-                # Builds and copies run side by side; map keeps their order, and
-                # any failure stops the publish before an index is written.
-                with cf.ThreadPoolExecutor(args.jobs) as pool:
-                    ready = list(pool.map(build_one, new))
-                staging = oc.Oras(oras_bin, zot.host, plain_http=True)
+                def build_one(i: int) -> str:
+                    (p, build), (staged, replay) = new[i], sources[i]
+                    try:
+                        bee = builder.build(staged, build, p.version,
+                                            Path(tmp) / "bee" / p.package / build.variant, replay)
+                        return bpm_push(builder, bee, zot.host, f"{ns}/{p.package}")
+                    except FAILURES as err:
+                        raise type(err)(f"{p.package}:{build.tag(p.version)}: {err}") from err
 
-                def copy_one(item: tuple[VersionPlan, sl.Build, str]) -> tuple[VersionPlan, sl.Build, str, str, int]:
-                    p, build, digest = item
-                    tag = build.tag(p.version)
-                    oc.copy(staging, f"{ns}/{p.package}", digest, reg, f"{ns}/{p.package}", tag)
-                    body, got = reg.manifest(f"{ns}/{p.package}", tag)
+                # Side by side, --jobs at a time: the code key signs through
+                # the relay, which answers each container on its own.
+                digests = run_all(args.jobs, build_one, list(range(len(new))))
+
+                def copy_one(i: int) -> int:
+                    (p, build), digest = new[i], digests[i]
+                    repo, tag = f"{ns}/{p.package}", build.tag(p.version)
+                    try:
+                        oc.copy(staging, repo, digest, reg, repo, tag)
+                        body, got = reg.manifest(repo, tag)
+                    except FAILURES as err:
+                        raise type(err)(f"{repo}:{tag}: {err}") from err
                     if got != digest:
-                        raise Refused(f"{ns}/{p.package}:{tag} is {got}, not the {digest} pushed")
-                    return p, build, digest, tag, len(body)
+                        raise Refused(f"{repo}:{tag} is {got}, not the {digest} pushed")
+                    return len(body)
 
-                with cf.ThreadPoolExecutor(args.copy_jobs) as pool:
-                    for p, build, digest, tag, size in pool.map(copy_one, ready):
-                        pushed[(p.package, p.version, build.variant)] = {"digest": digest, "size": size}
-                        log(f"{ns}/{p.package}:{tag} -> {digest}")
-                staging.close()
+                # A copy that fails leaves the builds copied before it tagged
+                # but in no index: hosts take builds through the signed
+                # indexes, and the next publish, planning from the indexes,
+                # builds and copies them again.
+                staging = oc.Oras(oras_bin, zot.host, plain_http=True)
+                try:
+                    sizes = run_all(args.copy_jobs, copy_one, list(range(len(new))))
+                finally:
+                    staging.close()
+                for (p, build), digest, size in zip(new, digests, sizes):
+                    pushed[(p.package, p.version, build.variant)] = {"digest": digest, "size": size}
+                    log(f"{ns}/{p.package}:{build.tag(p.version)} -> {digest}")
         for p in plans:
             repo = f"{ns}/{p.package}"
             entries: list[tuple[sl.Build | None, dict[str, Any]]] = []
@@ -489,8 +544,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--namespace", required=True, help="namespace below the registry, e.g. conformal")
     parser.add_argument("--plain-http", action="store_true", help="plain HTTP: a loopback test registry")
     parser.add_argument("--dry-run", action="store_true", help="print the plan, push nothing")
-    parser.add_argument("--jobs", type=int, default=1, help="builds at a time (default 1)")
-    parser.add_argument("--copy-jobs", type=int, default=1, help="copies to the registry at a time (default 1)")
+    parser.add_argument("--jobs", type=positive, default=1, help="builds at a time (default 1)")
+    parser.add_argument("--copy-jobs", type=positive, default=1, help="copies to the registry at a time (default 1)")
     parser.add_argument("--oci-tools", type=Path, default=sl.ROOT / "build" / "oci-tools",
                         help="where tools/fetch-oci-tools put oras and zot")
     parser.add_argument("--shirudo-src", type=Path, default=os.environ.get("SHIRUDO_SRC"),
