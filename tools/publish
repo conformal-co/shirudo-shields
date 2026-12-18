@@ -58,6 +58,7 @@ its own; never passed to a container).
 from __future__ import annotations
 
 import argparse
+import concurrent.futures as cf
 import datetime as dt
 import json
 import os
@@ -257,7 +258,8 @@ def staged_build(staged: Path, p: VersionPlan, build: sl.Build, tmp: Path) -> tu
     if json.loads((rodata / "index.json").read_text(encoding="utf-8")) != entry["rodata"]:
         raise Refused(f"{what}: the rodata index is not the one its manifest lists")
     # What the tree stages without running prepare must be there unchanged.
-    tree = files(sl.stage(p.directory, p.shield, build, tmp / "tree" / p.package, run_prepare=False))
+    tree = files(sl.stage(p.directory, p.shield, build, tmp / "tree" / p.package / build.variant,
+                          run_prepare=False))
     changed = sorted(n for n, digest in tree.items() if entry["files"].get(n) != digest)
     if changed:
         raise Refused(f"{what}: the staged sources differ from this tree ({', '.join(changed[:5])})")
@@ -409,25 +411,36 @@ def run(args: argparse.Namespace) -> int:
                 # Finish the complete set on loopback first. A failed
                 # prepare or a stale staged source must leave the destination
                 # without any new build tags.
-                ready = []
-                for p, build in new:
+                def build_one(item: tuple[VersionPlan, sl.Build]) -> tuple[VersionPlan, sl.Build, str]:
+                    p, build = item
                     if args.staged:
                         staged, replay = staged_build(args.staged, p, build, Path(tmp))
                     else:
-                        staged, replay = sl.stage(p.directory, p.shield, build, Path(tmp) / "src" / p.package), None
+                        staged, replay = sl.stage(p.directory, p.shield, build,
+                                                  Path(tmp) / "src" / p.package / build.variant), None
                     bee = builder.build(staged, build, p.version, Path(tmp) / "bee" / p.package / build.variant,
                                         replay)
-                    digest = bpm_push(builder, bee, zot.host, f"{ns}/{p.package}")
-                    ready.append((p, build, digest))
+                    return p, build, bpm_push(builder, bee, zot.host, f"{ns}/{p.package}")
+
+                # Builds and copies run side by side; map keeps their order, and
+                # any failure stops the publish before an index is written.
+                with cf.ThreadPoolExecutor(args.jobs) as pool:
+                    ready = list(pool.map(build_one, new))
                 staging = oc.Oras(oras_bin, zot.host, plain_http=True)
-                for p, build, digest in ready:
+
+                def copy_one(item: tuple[VersionPlan, sl.Build, str]) -> tuple[VersionPlan, sl.Build, str, str, int]:
+                    p, build, digest = item
                     tag = build.tag(p.version)
                     oc.copy(staging, f"{ns}/{p.package}", digest, reg, f"{ns}/{p.package}", tag)
                     body, got = reg.manifest(f"{ns}/{p.package}", tag)
                     if got != digest:
                         raise Refused(f"{ns}/{p.package}:{tag} is {got}, not the {digest} pushed")
-                    pushed[(p.package, p.version, build.variant)] = {"digest": digest, "size": len(body)}
-                    log(f"{ns}/{p.package}:{tag} -> {digest}")
+                    return p, build, digest, tag, len(body)
+
+                with cf.ThreadPoolExecutor(args.copy_jobs) as pool:
+                    for p, build, digest, tag, size in pool.map(copy_one, ready):
+                        pushed[(p.package, p.version, build.variant)] = {"digest": digest, "size": size}
+                        log(f"{ns}/{p.package}:{tag} -> {digest}")
                 staging.close()
         for p in plans:
             repo = f"{ns}/{p.package}"
@@ -476,6 +489,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--namespace", required=True, help="namespace below the registry, e.g. conformal")
     parser.add_argument("--plain-http", action="store_true", help="plain HTTP: a loopback test registry")
     parser.add_argument("--dry-run", action="store_true", help="print the plan, push nothing")
+    parser.add_argument("--jobs", type=int, default=1, help="builds at a time (default 1)")
+    parser.add_argument("--copy-jobs", type=int, default=1, help="copies to the registry at a time (default 1)")
     parser.add_argument("--oci-tools", type=Path, default=sl.ROOT / "build" / "oci-tools",
                         help="where tools/fetch-oci-tools put oras and zot")
     parser.add_argument("--shirudo-src", type=Path, default=os.environ.get("SHIRUDO_SRC"),

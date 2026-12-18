@@ -109,12 +109,13 @@ class SignerRelay:
         self.command = command
         self.dir = Path(tempfile.mkdtemp(prefix="shirudo-signer."))
         self.count = 0
+        self.lock = threading.Lock()
         self.sock = socket.socket(socket.AF_UNIX)
 
     def __enter__(self) -> "SignerRelay":
         (self.dir / "client.py").write_text(SIGNER_CLIENT, encoding="utf-8")
         self.sock.bind(str(self.dir / "sign.sock"))
-        self.sock.listen(4)
+        self.sock.listen(64)
         threading.Thread(target=self._serve, daemon=True).start()
         return self
 
@@ -129,8 +130,11 @@ class SignerRelay:
                 conn, _ = self.sock.accept()
             except OSError:
                 return
-            with conn:
-                self._sign(conn)
+            threading.Thread(target=self._serve_one, args=(conn,), daemon=True).start()
+
+    def _serve_one(self, conn: socket.socket) -> None:
+        with conn:
+            self._sign(conn)
 
     def _sign(self, conn: socket.socket) -> None:
         message = b""
@@ -146,7 +150,8 @@ class SignerRelay:
         if run.returncode or not run.stdout:
             log(f"code signer: the command failed (exit status {run.returncode})")
             return
-        self.count += 1
+        with self.lock:
+            self.count += 1
         conn.sendall(run.stdout)
 
 

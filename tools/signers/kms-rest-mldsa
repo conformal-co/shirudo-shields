@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
+# Copyright (c) 2026 Conformal Shield Registry contributors
+"""tools/signers/kms-rest-mldsa <key version> -- the signer command of
+gcloud-kms-mldsa (standard input signed with a KMS-held ML-DSA-87 key version,
+the raw signature on standard output), through the KMS REST API.
+
+gcloud starts for every signature in gcloud-kms-mldsa, about a second each;
+here it runs only to renew the access token, kept for a few minutes in a file
+only this user reads. The message itself is sent (pure ML-DSA-87). The caller
+checks every signature against the public key before it is used."""
+
+import base64
+import fcntl
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+TOKEN_AGE = 600
+CACHE = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()) / f"kms-rest-token-{os.getuid()}"
+
+
+def token(renew: bool = False) -> str:
+    with open(f"{CACHE}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            if not renew and time.time() - CACHE.stat().st_mtime < TOKEN_AGE:
+                cached = CACHE.read_text(encoding="ascii").strip()
+                if cached:
+                    return cached
+        except FileNotFoundError:
+            pass
+        fresh = subprocess.run(["gcloud", "auth", "print-access-token", "--quiet"], check=True,
+                               stdout=subprocess.PIPE, text=True).stdout.strip()
+        fd = os.open(CACHE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="ascii") as f:
+            f.write(fresh)
+        return fresh
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print(f"usage: {sys.argv[0]} <key version resource name>", file=sys.stderr)
+        return 2
+    url = f"https://cloudkms.googleapis.com/v1/{sys.argv[1]}:asymmetricSign"
+    body = json.dumps({"data": base64.b64encode(sys.stdin.buffer.read()).decode()}).encode()
+    renew = False
+    for attempt in range(6):
+        request = urllib.request.Request(url, data=body, method="POST", headers={
+            "Authorization": f"Bearer {token(renew)}", "Content-Type": "application/json"})
+        renew = False
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                sys.stdout.buffer.write(base64.b64decode(json.load(response)["signature"]))
+            return 0
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode(errors="replace")[:300]
+            if e.code == 401:
+                renew = True
+            elif e.code not in (429, 500, 502, 503, 504):
+                print(f"kms-rest-mldsa: HTTP {e.code}: {detail}", file=sys.stderr)
+                return 1
+            print(f"kms-rest-mldsa: HTTP {e.code}, retrying", file=sys.stderr)
+        except (urllib.error.URLError, TimeoutError) as e:
+            print(f"kms-rest-mldsa: {e}, retrying", file=sys.stderr)
+        time.sleep(min(2 ** attempt, 16))
+    print("kms-rest-mldsa: gave up", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
