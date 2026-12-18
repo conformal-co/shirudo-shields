@@ -5,7 +5,8 @@
 Per build (tools/shieldlib.py builds()): the staged sources
 (shieldlib.stage()), then `shirudo-build bpm build --version <version>`
 in the pinned build image, --network none, one container at a time
-(tools/dlock). The code key signs: in a release through --signer, a
+(tools/dlock; with SHIELD_DOCKER_PER_WORKER=1, on a machine of its own,
+one per worker thread). The code key signs: in a release through --signer, a
 SHIRUDO_SIGNER command run on this host that the container reaches
 through a Unix socket relay (the container sees neither the command
 nor its credentials); in tests with a throwaway key made in a
@@ -36,7 +37,9 @@ RESERVED = {"build-environment.json", "cert.der"}
 
 
 def log(msg: str) -> None:
-    print(f"bpm-build: {msg}", file=sys.stderr, flush=True)
+    # One write per line: builds and the signer relay log side by side.
+    sys.stderr.write(f"bpm-build: {msg}\n")
+    sys.stderr.flush()
 
 
 class BuildError(RuntimeError):
